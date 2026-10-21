@@ -1,0 +1,570 @@
+const TOKEN = document.querySelector('meta[name="pr-reviewer-token"]').content;
+const PULL_LINK = /^https?:\/\/github\.com\/[\w.-]+\/[\w.-]+\/pull\/\d+/;
+const GITHUB_URL = /^https:\/\/github\.com\//;
+const MAX_BODY_CHARS = 2000;
+const POLL_MS = 2000;
+
+const STATUS_FILTERS = [
+  { key: "pending", label: "Pendentes" },
+  { key: "approved", label: "Aprovados" },
+  { key: "discarded", label: "Descartados" },
+  { key: "posted", label: "Publicados" },
+];
+const SEVERITY_LABELS = { BLOQUEIA: "Bloqueia", AJUSTA: "Ajusta", "PRE-EXISTENTE": "Pré-existente" };
+const SOURCE_LABELS = { "greenn-review": "greenn-review", "code-review-techfin": "code-review-techfin", ambas: "as duas skills" };
+const MODEL_LABELS = { haiku: "Haiku", sonnet: "Sonnet", opus: "Opus" };
+const EFFORT_LABELS = { low: "Low", medium: "Medium", high: "High", xhigh: "X-High", max: "Max" };
+const PHASES = [
+  { key: "fetching", label: "Lendo o PR" },
+  { key: "checkout", label: "Preparando o código" },
+  { key: "running", label: "Claude revisando" },
+];
+
+const state = {
+  options: null,
+  model: "sonnet",
+  effort: "medium",
+  suggested: null,
+  previewUrl: "",
+  reviewId: null,
+  review: null,
+  statusFilter: "pending",
+  severityFilter: "",
+  sourceFilter: "",
+  view: "findings",
+  pollTimer: null,
+  tickTimer: null,
+  publishing: null,
+};
+
+const $ = (id) => document.getElementById(id);
+
+function h(tag, attrs = {}, ...children) {
+  const node = document.createElement(tag);
+  for (const [key, value] of Object.entries(attrs)) {
+    if (value === null || value === undefined || value === false) continue;
+    if (key === "class") node.className = value;
+    else if (key === "text") node.textContent = value;
+    else if (key.startsWith("on")) node.addEventListener(key.slice(2), value);
+    else node.setAttribute(key, value === true ? "" : value);
+  }
+  for (const child of children.flat()) {
+    if (child === null || child === undefined || child === false) continue;
+    node.append(child instanceof Node ? child : document.createTextNode(String(child)));
+  }
+  return node;
+}
+
+async function api(method, path, body) {
+  const response = await fetch(path, {
+    method,
+    headers: { "Content-Type": "application/json", "X-PR-Reviewer-Token": TOKEN },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(data.error || `Erro ${response.status}`);
+  return data;
+}
+
+let toastTimer;
+function toast(message, kind = "info") {
+  const node = $("toast");
+  node.textContent = message;
+  node.dataset.kind = kind;
+  node.hidden = false;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { node.hidden = true; }, kind === "error" ? 6000 : 3000);
+}
+
+function money(value) {
+  return value === null || value === undefined ? "—" : `US$ ${Number(value).toFixed(2)}`;
+}
+
+function duration(seconds) {
+  if (seconds === null || seconds === undefined) return "—";
+  const total = Math.round(seconds);
+  const minutes = Math.floor(total / 60);
+  return minutes ? `${minutes}m ${String(total % 60).padStart(2, "0")}s` : `${total}s`;
+}
+
+function elapsedSince(iso) {
+  return (Date.now() - new Date(iso).getTime()) / 1000;
+}
+
+function shortRepo(repo) {
+  return repo.split("/")[1] || repo;
+}
+
+function safeGithubUrl(url) {
+  return url && GITHUB_URL.test(url) ? url : null;
+}
+
+function renderSegmented(containerId, values, labels, selected, suggested, onPick) {
+  const container = $(containerId);
+  container.replaceChildren(...values.map((value) => h("button", {
+    type: "button",
+    role: "radio",
+    class: `segment${suggested === value ? " is-suggested" : ""}`,
+    "aria-checked": String(value === selected),
+    title: suggested === value ? "Sugerido para este PR" : null,
+    onclick: () => onPick(value),
+  }, labels[value] || value)));
+}
+
+function renderLauncher() {
+  const { options } = state;
+  if (!options) return;
+  renderSegmented("model-options", options.models, MODEL_LABELS, state.model, state.suggested?.model,
+    (value) => { state.model = value; renderLauncher(); });
+  renderSegmented("effort-options", options.efforts, EFFORT_LABELS, state.effort, state.suggested?.effort,
+    (value) => { state.effort = value; renderLauncher(); });
+  $("budget").max = options.max_budget_usd;
+  const running = state.review && ["queued", "running"].includes(state.review.status);
+  $("start").disabled = running;
+  $("start").textContent = running ? "Review em andamento" : "Revisar PR";
+}
+
+function showFormError(message) {
+  const node = $("form-error");
+  node.textContent = message || "";
+  node.hidden = !message;
+}
+
+function renderPreview(preview) {
+  const node = $("preview");
+  if (!preview) {
+    node.hidden = true;
+    node.replaceChildren();
+    return;
+  }
+  const stats = [
+    h("span", { class: "chip mono" }, `${shortRepo(preview.repo)}#${preview.pr}`),
+    h("span", { class: "chip mono" }, preview.head_sha.slice(0, 7)),
+    h("span", { class: "chip" }, `${preview.lines} linhas em ${preview.files} arquivos`),
+  ];
+  if (preview.state !== "open") stats.push(h("span", { class: "chip" }, preview.state === "closed" ? "Fechado" : preview.state));
+  if (preview.draft) stats.push(h("span", { class: "chip" }, "Rascunho"));
+  node.replaceChildren(
+    h("p", { class: "preview-title" }, preview.title),
+    h("p", { class: "suggested-hint" }, `por ${preview.author} na base ${preview.base_ref}`),
+    h("div", { class: "preview-stats" }, stats),
+    h("p", { class: "suggested-hint" }, h("i"), `Sugerido: ${preview.suggested.reasons.join("; ")}`),
+  );
+  node.hidden = false;
+}
+
+let previewTimer;
+function onUrlInput() {
+  clearTimeout(previewTimer);
+  const url = $("pr-url").value.trim();
+  showFormError("");
+  if (!PULL_LINK.test(url)) {
+    state.suggested = null;
+    state.previewUrl = "";
+    renderPreview(null);
+    renderLauncher();
+    return;
+  }
+  previewTimer = setTimeout(() => loadPreview(url), 350);
+}
+
+async function loadPreview(url) {
+  if (url === state.previewUrl) return;
+  state.previewUrl = url;
+  try {
+    const preview = await api("POST", "/api/preview", { url });
+    if ($("pr-url").value.trim() !== url) return;
+    state.suggested = preview.suggested;
+    state.model = preview.suggested.model;
+    state.effort = preview.suggested.effort;
+    $("budget").value = preview.suggested.max_budget_usd;
+    renderPreview(preview);
+    renderLauncher();
+  } catch (error) {
+    state.previewUrl = "";
+    renderPreview(null);
+    showFormError(error.message);
+  }
+}
+
+async function onStart(event) {
+  event.preventDefault();
+  const url = $("pr-url").value.trim();
+  if (!PULL_LINK.test(url)) {
+    showFormError("Cole um link no formato https://github.com/org/repo/pull/123");
+    return;
+  }
+  $("start").disabled = true;
+  try {
+    const { id } = await api("POST", "/api/reviews", {
+      url, model: state.model, effort: state.effort, max_budget_usd: Number($("budget").value),
+    });
+    state.statusFilter = "pending";
+    await openReview(id);
+    loadHistory();
+  } catch (error) {
+    showFormError(error.message);
+    renderLauncher();
+  }
+}
+
+async function loadHistory() {
+  try {
+    const reviews = await api("GET", "/api/reviews");
+    const list = $("history");
+    if (!reviews.length) {
+      list.replaceChildren(h("li", { class: "history-empty" }, "Os reviews que você rodar aparecem aqui."));
+      return;
+    }
+    list.replaceChildren(...reviews.map((review) => h("li", {},
+      h("button", {
+        type: "button",
+        class: "history-item",
+        "aria-current": String(review.id === state.reviewId),
+        onclick: () => openReview(review.id),
+      },
+      h("span", { class: "status-dot", "data-status": review.status }),
+      h("span", { class: "history-name" },
+        review.title || `${shortRepo(review.repo)}#${review.pr}`,
+        h("span", { class: "history-sub" },
+          `${shortRepo(review.repo)}#${review.pr}  ${review.model}/${review.effort}`)),
+      h("span", { class: "history-cost", title: `${review.posted || 0} de ${review.findings || 0} findings publicados` },
+        review.status === "error" ? "erro" : money(review.cost_usd))),
+    )));
+  } catch (error) {
+    toast(error.message, "error");
+  }
+}
+
+async function openReview(id) {
+  clearTimeout(state.pollTimer);
+  state.reviewId = id;
+  history.replaceState(null, "", `#review=${id}`);
+  await refreshReview();
+}
+
+async function refreshReview() {
+  if (!state.reviewId) return;
+  try {
+    state.review = await api("GET", `/api/reviews/${state.reviewId}`);
+  } catch (error) {
+    toast(error.message, "error");
+    return;
+  }
+  renderRun();
+  renderLauncher();
+  clearTimeout(state.pollTimer);
+  if (["queued", "running"].includes(state.review.status)) {
+    state.pollTimer = setTimeout(refreshReview, POLL_MS);
+  } else if (state.wasRunning) {
+    loadHistory();
+    toast(state.review.status === "done"
+      ? `Review pronto: ${state.review.findings.length} findings para você avaliar`
+      : "O review terminou com erro", state.review.status === "done" ? "info" : "error");
+  }
+  state.wasRunning = ["queued", "running"].includes(state.review.status);
+}
+
+function renderRun() {
+  const { review } = state;
+  $("empty").hidden = true;
+  $("run").hidden = false;
+  $("crumb").textContent = `${shortRepo(review.repo)}#${review.pr}`;
+  $("run-dot").dataset.status = review.status;
+  $("run-title").textContent = review.title || `${review.repo}#${review.pr}`;
+  $("run-link").href = safeGithubUrl(review.url) || "#";
+
+  const meta = [h("span", { class: "chip mono" }, `${review.repo}#${review.pr}`)];
+  if (review.head_sha) meta.push(h("span", { class: "chip mono" }, review.head_sha.slice(0, 7)));
+  if (review.base_ref) meta.push(h("span", { class: "chip" }, `base ${review.base_ref}`));
+  meta.push(h("span", { class: "chip" }, `${MODEL_LABELS[review.model] || review.model} ${EFFORT_LABELS[review.effort] || review.effort}`));
+  if (review.duration_s) meta.push(h("span", { class: "chip mono" }, duration(review.duration_s)));
+  meta.push(h("span", { class: "chip mono" }, review.cost_usd === null ? `teto ${money(review.max_budget_usd)}` : money(review.cost_usd)));
+  $("run-meta").replaceChildren(...meta);
+
+  renderProgress();
+  const errorNode = $("run-error");
+  errorNode.hidden = review.status !== "error";
+  errorNode.textContent = review.error || "";
+
+  for (const tab of document.querySelectorAll(".tab")) {
+    tab.setAttribute("aria-selected", String(tab.dataset.view === state.view));
+  }
+  $("view-findings").hidden = state.view !== "findings";
+  $("view-report").hidden = state.view !== "report";
+  $("count-all").textContent = review.findings.length;
+  renderFilters();
+  renderFindings();
+  renderReport();
+}
+
+function renderProgress() {
+  const { review } = state;
+  const node = $("run-progress");
+  clearInterval(state.tickTimer);
+  if (!["queued", "running"].includes(review.status)) {
+    node.hidden = true;
+    return;
+  }
+  const activeIndex = Math.max(0, PHASES.findIndex((phase) => phase.key === review.phase));
+  const elapsed = h("span", { class: "elapsed" }, duration(elapsedSince(review.created_at)));
+  node.replaceChildren(...PHASES.map((phase, index) => h("span", {
+    class: `step${index < activeIndex ? " is-done" : ""}${index === activeIndex ? " is-active" : ""}`,
+  }, phase.label)), elapsed);
+  node.hidden = false;
+  state.tickTimer = setInterval(() => { elapsed.textContent = duration(elapsedSince(review.created_at)); }, 1000);
+}
+
+function statusOf(finding) {
+  return finding.status === "publishing" ? "approved" : finding.status;
+}
+
+function renderFilters() {
+  const counts = Object.fromEntries(STATUS_FILTERS.map(({ key }) => [key, 0]));
+  for (const finding of state.review.findings) counts[statusOf(finding)] += 1;
+  $("status-filters").replaceChildren(...STATUS_FILTERS.map(({ key, label }) => h("button", {
+    type: "button",
+    role: "tab",
+    class: "filter",
+    "aria-selected": String(state.statusFilter === key),
+    onclick: () => { state.statusFilter = key; renderFilters(); renderFindings(); },
+  }, label, h("span", { class: "count" }, counts[key]))));
+}
+
+function visibleFindings() {
+  return state.review.findings.filter((finding) =>
+    statusOf(finding) === state.statusFilter
+    && (!state.severityFilter || finding.severity === state.severityFilter)
+    && (!state.sourceFilter || finding.source === state.sourceFilter));
+}
+
+function emptyMessage() {
+  const { review } = state;
+  if (["queued", "running"].includes(review.status)) return "Os findings aparecem aqui quando o review terminar.";
+  if (review.status === "error") return "Sem findings: o review não terminou.";
+  if (!review.findings.length) return "Nenhum finding. As duas skills não encontraram nada para apontar neste PR.";
+  const labels = { pending: "pendente", approved: "aprovado", discarded: "descartado", posted: "publicado" };
+  return `Nenhum finding ${labels[state.statusFilter]} com esses filtros.`;
+}
+
+function renderFindings() {
+  const list = $("findings");
+  const findings = visibleFindings();
+  if (!findings.length) {
+    list.replaceChildren(h("li", { class: "findings-empty" }, emptyMessage()));
+    return;
+  }
+  list.replaceChildren(...findings.map(renderFinding));
+}
+
+function suggestionOf(body) {
+  const match = body.match(/```suggestion\n?([\s\S]*?)```/);
+  return match ? match[1].replace(/\n$/, "") : null;
+}
+
+function renderFinding(finding) {
+  const editable = ["pending", "approved", "discarded"].includes(finding.status);
+  const location = finding.path ? `${finding.path}${finding.line ? `:${finding.start_line ? `${finding.start_line}-` : ""}${finding.line}` : ""}` : null;
+  const textarea = h("textarea", {
+    rows: 3,
+    maxlength: MAX_BODY_CHARS,
+    readonly: !editable,
+    "aria-label": "Texto do comentário",
+  });
+  textarea.value = finding.body;
+  const charCount = h("span", { class: "char-count" }, `${finding.body.length}/${MAX_BODY_CHARS}`);
+  const saveState = h("span", { class: "save-state" });
+  const suggestion = suggestionOf(finding.body);
+  const suggestionNode = h("pre", { class: "suggestion-preview", hidden: !suggestion }, suggestion || "");
+
+  textarea.addEventListener("input", () => {
+    charCount.textContent = `${textarea.value.length}/${MAX_BODY_CHARS}`;
+    saveState.textContent = textarea.value.trim() === finding.body ? "" : "Alteração não salva";
+    const next = suggestionOf(textarea.value);
+    suggestionNode.hidden = !next;
+    suggestionNode.textContent = next || "";
+  });
+  textarea.addEventListener("blur", () => saveBody(finding, textarea, saveState));
+
+  const actions = [];
+  if (finding.status === "pending") {
+    actions.push(
+      h("button", { type: "button", class: "button button-small button-danger", onclick: () => setStatus(finding, "discarded", textarea) }, "Descartar"),
+      h("button", { type: "button", class: "button button-small", onclick: () => setStatus(finding, "approved", textarea) }, "Aprovar"),
+    );
+  } else if (finding.status === "approved" || finding.status === "publishing") {
+    actions.push(
+      h("button", { type: "button", class: "button button-small button-ghost", onclick: () => setStatus(finding, "pending", textarea) }, "Voltar para pendente"),
+      h("button", {
+        type: "button",
+        class: "button button-small button-primary",
+        disabled: finding.status === "publishing",
+        onclick: () => openPublish(finding, textarea),
+      }, finding.status === "publishing" ? "Publicando" : "Publicar no PR"),
+    );
+  } else if (finding.status === "discarded") {
+    actions.push(h("button", { type: "button", class: "button button-small button-ghost", onclick: () => setStatus(finding, "pending", textarea) }, "Reabrir"));
+  }
+
+  const postedUrl = safeGithubUrl(finding.posted_url);
+  const diffUrl = safeGithubUrl(finding.diff_url);
+  return h("li", { class: "finding", "data-status": finding.status },
+    h("div", { class: "finding-head" },
+      h("span", { class: "severity", "data-severity": finding.severity || "" }, SEVERITY_LABELS[finding.severity] || "Sem severidade"),
+      h("span", { class: "finding-title" }, finding.title || (finding.kind === "general" ? "Apontamento geral" : "Finding")),
+      finding.source ? h("span", { class: "finding-source" }, SOURCE_LABELS[finding.source] || finding.source) : null),
+    h("div", { class: "finding-location" },
+      location ? h("span", { class: "location-path mono" }, location) : null,
+      diffUrl ? h("a", { class: "diff-link", href: diffUrl, target: "_blank", rel: "noreferrer" }, finding.path ? "Ver no diff ↗" : "Ver arquivos do PR ↗") : null,
+      finding.destination === "general" ? h("span", { class: "destination-note" }, "Vai como comentário geral do PR") : null),
+    h("div", { class: "finding-editor" }, textarea, suggestionNode),
+    h("div", { class: "finding-foot" },
+      postedUrl
+        ? h("a", { class: "posted-link", href: postedUrl, target: "_blank", rel: "noreferrer" }, "Publicado no PR ↗")
+        : charCount,
+      saveState,
+      actions));
+}
+
+async function saveBody(finding, textarea, saveState) {
+  const body = textarea.value.trim();
+  if (!["pending", "approved", "discarded"].includes(finding.status) || body === finding.body) return true;
+  if (!body) {
+    saveState.textContent = "O comentário não pode ficar vazio";
+    return false;
+  }
+  try {
+    const updated = await api("PATCH", `/api/findings/${finding.id}`, { body });
+    Object.assign(finding, updated);
+    saveState.textContent = "Salvo";
+    return true;
+  } catch (error) {
+    saveState.textContent = error.message;
+    return false;
+  }
+}
+
+async function setStatus(finding, status, textarea) {
+  if (!(await saveBody(finding, textarea, { set textContent(_) {} }))) {
+    toast("Corrija o texto antes de mudar a situação", "error");
+    return;
+  }
+  try {
+    const updated = await api("PATCH", `/api/findings/${finding.id}`, { status });
+    Object.assign(finding, updated);
+    renderFilters();
+    renderFindings();
+  } catch (error) {
+    toast(error.message, "error");
+  }
+}
+
+async function openPublish(finding, textarea) {
+  if (!(await saveBody(finding, textarea, { set textContent(_) {} }))) {
+    toast("Corrija o texto antes de publicar", "error");
+    return;
+  }
+  state.publishing = finding;
+  const destination = $("modal-destination");
+  if (finding.destination === "inline") {
+    destination.replaceChildren("Comentário na linha ", h("span", { class: "mono" }, `${finding.path}:${finding.line}`), ` de ${state.review.repo}#${state.review.pr}`);
+  } else {
+    destination.replaceChildren("Comentário geral em ", h("span", { class: "mono" }, `${state.review.repo}#${state.review.pr}`),
+      finding.path ? ", citando a linha" : "");
+  }
+  const location = finding.destination === "general" && finding.path ? `\`${finding.path}:${finding.line}\` — ` : "";
+  $("modal-preview").textContent = `${location}${finding.body}`;
+  $("modal-confirm").disabled = false;
+  $("publish-modal").showModal();
+}
+
+async function confirmPublish() {
+  const finding = state.publishing;
+  if (!finding) return;
+  $("modal-confirm").disabled = true;
+  try {
+    const updated = await api("POST", `/api/findings/${finding.id}/publish`);
+    Object.assign(finding, updated);
+    $("publish-modal").close();
+    toast("Comentário publicado no PR");
+    renderFilters();
+    renderFindings();
+    loadHistory();
+  } catch (error) {
+    $("modal-confirm").disabled = false;
+    toast(error.message, "error");
+  } finally {
+    state.publishing = null;
+  }
+}
+
+function escapeHtml(text) {
+  return text.replace(/[&<>"']/g, (char) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[char]);
+}
+
+function inlineMarkdown(text) {
+  return escapeHtml(text)
+    .replace(/`([^`]+)`/g, "<code>$1</code>")
+    .replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>");
+}
+
+function renderMarkdown(markdown) {
+  const parts = [];
+  let list = null;
+  let code = null;
+  const closeList = () => { if (list) { parts.push(`<ul>${list.join("")}</ul>`); list = null; } };
+  for (const line of markdown.split("\n")) {
+    if (line.startsWith("```")) {
+      if (code) { parts.push(`<pre>${escapeHtml(code.join("\n"))}</pre>`); code = null; }
+      else { closeList(); code = []; }
+      continue;
+    }
+    if (code) { code.push(line); continue; }
+    const heading = line.match(/^(#{1,3})\s+(.*)$/);
+    const item = line.match(/^\s*[-*]\s+(.*)$/);
+    if (heading) { closeList(); parts.push(`<h${heading[1].length}>${inlineMarkdown(heading[2])}</h${heading[1].length}>`); }
+    else if (item) { (list ||= []).push(`<li>${inlineMarkdown(item[1])}</li>`); }
+    else if (line.trim()) { closeList(); parts.push(`<p>${inlineMarkdown(line)}</p>`); }
+    else closeList();
+  }
+  if (code) parts.push(`<pre>${escapeHtml(code.join("\n"))}</pre>`);
+  closeList();
+  return parts.join("");
+}
+
+function renderReport() {
+  const node = $("view-report");
+  const markdown = state.review.report_markdown;
+  if (!markdown) {
+    node.replaceChildren(h("p", { class: "findings-empty" },
+      state.review.status === "done" ? "O review não gerou relatório." : "O relatório aparece quando o review terminar."));
+    return;
+  }
+  node.innerHTML = renderMarkdown(markdown);
+}
+
+async function init() {
+  $("launcher").addEventListener("submit", onStart);
+  $("pr-url").addEventListener("input", onUrlInput);
+  $("severity-filter").addEventListener("change", (event) => { state.severityFilter = event.target.value; renderFindings(); });
+  $("source-filter").addEventListener("change", (event) => { state.sourceFilter = event.target.value; renderFindings(); });
+  for (const tab of document.querySelectorAll(".tab")) {
+    tab.addEventListener("click", () => { state.view = tab.dataset.view; renderRun(); });
+  }
+  $("modal-cancel").addEventListener("click", () => $("publish-modal").close());
+  $("modal-confirm").addEventListener("click", confirmPublish);
+  $("publish-modal").addEventListener("close", () => { state.publishing = null; });
+
+  try {
+    state.options = await api("GET", "/api/options");
+  } catch (error) {
+    showFormError(`Não consegui falar com o servidor: ${error.message}`);
+    return;
+  }
+  renderLauncher();
+  await loadHistory();
+  const match = location.hash.match(/review=(\d+)/);
+  if (match) openReview(Number(match[1]));
+}
+
+init();

@@ -340,8 +340,9 @@ def _changed_files(repo_path: Path, start: str, end: str) -> list[str]:
 
 
 @contextmanager
-def checkout(repo_config: RepoConfig, data_dir: Path, pr: int, head_sha: str, base_ref: str):
-    worktree = data_dir / "worktrees" / f"{repo_config.slug}-{pr}-{head_sha[:7]}"
+def checkout(repo_config: RepoConfig, data_dir: Path, pr: int, head_sha: str, base_ref: str,
+             name_prefix: str = ""):
+    worktree = data_dir / "worktrees" / f"{name_prefix}{repo_config.slug}-{pr}-{head_sha[:7]}"
     repo_path = repo_config.local_path
     _git(repo_path, "fetch", "-q", "origin", f"pull/{pr}/head", base_ref)
     try:

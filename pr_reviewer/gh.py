@@ -83,8 +83,16 @@ def remove_reaction(repo: str, comment_id: int, reaction_id: int) -> None:
     api(f"repos/{repo}/issues/comments/{comment_id}/reactions/{reaction_id}", "DELETE")
 
 
+def create_issue_comment(repo: str, number: int, body: str) -> dict:
+    return api(f"repos/{repo}/issues/{number}/comments", "POST", body={"body": body})
+
+
 def post_issue_comment(repo: str, number: int, body: str) -> int:
-    return api(f"repos/{repo}/issues/{number}/comments", "POST", {"body": body})["id"]
+    return create_issue_comment(repo, number, body)["id"]
+
+
+def post_review_comment(repo: str, number: int, payload: dict) -> dict:
+    return api(f"repos/{repo}/pulls/{number}/comments", "POST", body=payload)
 
 
 def post_review(repo: str, number: int, payload: dict) -> int:

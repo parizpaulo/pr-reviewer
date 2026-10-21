@@ -1,0 +1,129 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="pr-reviewer-token" content="__PR_REVIEWER_TOKEN__">
+  <title>pr-reviewer</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500&display=swap">
+  <link rel="stylesheet" href="/static/styles.css">
+  <script type="module" src="/static/app.js"></script>
+</head>
+<body>
+  <header class="topbar">
+    <a class="brand" href="/" aria-label="pr-reviewer, início">
+      <svg class="brand-mark" viewBox="0 0 76 65" aria-hidden="true"><path d="M37.5 0L75 65H0z"/></svg>
+      <span>pr-reviewer</span>
+    </a>
+    <span class="crumb-sep" aria-hidden="true">/</span>
+    <span class="crumb" id="crumb">Novo review</span>
+    <span class="topbar-note">Nada vai para o PR sem você clicar em publicar</span>
+  </header>
+
+  <div class="shell">
+    <aside class="rail">
+      <form class="launcher" id="launcher" autocomplete="off">
+        <label class="field">
+          <span class="field-label">Link do PR</span>
+          <input id="pr-url" name="url" type="url" inputmode="url" spellcheck="false"
+                 placeholder="https://github.com/greenn-company/repo/pull/123" required>
+        </label>
+
+        <div class="preview" id="preview" hidden></div>
+        <p class="form-error" id="form-error" role="alert" hidden></p>
+
+        <fieldset class="field">
+          <legend class="field-label">Modelo</legend>
+          <div class="segmented" id="model-options" role="radiogroup"></div>
+        </fieldset>
+
+        <fieldset class="field">
+          <legend class="field-label">Esforço</legend>
+          <div class="segmented" id="effort-options" role="radiogroup"></div>
+        </fieldset>
+
+        <label class="field">
+          <span class="field-label">Teto de gasto</span>
+          <span class="money-input">
+            <span aria-hidden="true">US$</span>
+            <input id="budget" name="budget" type="number" min="0.1" step="0.1" value="2">
+          </span>
+        </label>
+
+        <button class="button button-primary" id="start" type="submit">Revisar PR</button>
+      </form>
+
+      <section class="history" aria-labelledby="history-title">
+        <h2 class="rail-title" id="history-title">Reviews anteriores</h2>
+        <ol class="history-list" id="history"></ol>
+      </section>
+    </aside>
+
+    <main class="main" id="main">
+      <div class="empty" id="empty">
+        <svg class="empty-mark" viewBox="0 0 76 65" aria-hidden="true"><path d="M37.5 0L75 65H0z"/></svg>
+        <h1>Cole o link de um PR para começar</h1>
+        <p>O review roda as skills greenn-review e code-review-techfin. Você lê cada finding, ajusta o texto e decide o que vai para o PR.</p>
+      </div>
+
+      <section class="run" id="run" hidden>
+        <div class="run-head">
+          <span class="status-dot" id="run-dot"></span>
+          <div class="run-title">
+            <h1 id="run-title"></h1>
+            <div class="run-meta" id="run-meta"></div>
+          </div>
+          <a class="button button-ghost" id="run-link" target="_blank" rel="noreferrer">Abrir no GitHub</a>
+        </div>
+        <div class="run-progress" id="run-progress" hidden></div>
+        <p class="run-error" id="run-error" role="alert" hidden></p>
+
+        <nav class="tabs" role="tablist">
+          <button class="tab" role="tab" data-view="findings" aria-selected="true">Findings <span class="count" id="count-all">0</span></button>
+          <button class="tab" role="tab" data-view="report" aria-selected="false">Relatório completo</button>
+        </nav>
+
+        <div id="view-findings">
+          <div class="toolbar">
+            <div class="filters" id="status-filters" role="tablist" aria-label="Filtrar por situação"></div>
+            <div class="selects">
+              <select id="severity-filter" aria-label="Filtrar por severidade">
+                <option value="">Toda severidade</option>
+                <option value="BLOQUEIA">Bloqueia</option>
+                <option value="AJUSTA">Ajusta</option>
+                <option value="PRE-EXISTENTE">Pré-existente</option>
+              </select>
+              <select id="source-filter" aria-label="Filtrar por skill">
+                <option value="">Toda skill</option>
+                <option value="greenn-review">greenn-review</option>
+                <option value="code-review-techfin">code-review-techfin</option>
+                <option value="ambas">As duas</option>
+              </select>
+            </div>
+          </div>
+          <ol class="findings" id="findings"></ol>
+        </div>
+
+        <article class="report" id="view-report" hidden></article>
+      </section>
+    </main>
+  </div>
+
+  <dialog class="modal" id="publish-modal">
+    <div class="modal-body">
+      <h2>Publicar no PR</h2>
+      <p class="modal-destination" id="modal-destination"></p>
+      <pre class="modal-preview" id="modal-preview"></pre>
+      <p class="modal-note">O comentário sai com a sua conta do GitHub e fica visível para o time.</p>
+      <div class="modal-actions">
+        <button class="button button-ghost" type="button" id="modal-cancel">Cancelar</button>
+        <button class="button button-primary" type="button" id="modal-confirm">Publicar comentário</button>
+      </div>
+    </div>
+  </dialog>
+
+  <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
+</body>
+</html>

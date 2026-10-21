@@ -27,6 +27,7 @@ Depois, transforme os achados que sobreviveram em comentários para o PR:
 - Sem introdução, sem elogio, sem resumo, sem etiqueta de severidade nem coordenada do eng-docs no texto.
 - Use um bloco ```suggestion só quando a correção for exata e cobrir exatamente as linhas de `start_line` a `line`.
 - Achado sem linha no diff vai para `general`, com o mesmo estilo curto.
+- Em cada item de `comments` e `general`, preencha `severity` (`BLOQUEIA`, `AJUSTA` ou `PRE-EXISTENTE`), `source` (`greenn-review`, `code-review-techfin` ou `ambas`) e `title` (até 8 palavras, sem ponto final). Em `general`, use objetos `{body, severity, source, title}`.
 - Sem achados: `comments` e `general` vazios.
 
 Em `report_markdown`, coloque o relatório completo da greenn-review (formato do passo 8) seguido do relatório da code-review-techfin, sem resumir, e uma linha dizendo quais achados vieram de cada skill.

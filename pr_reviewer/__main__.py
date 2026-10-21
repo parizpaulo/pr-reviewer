@@ -11,6 +11,9 @@ from . import gh
 from .config import DEFAULT_CONFIG_PATH, load_config
 from .poller import poll_once
 from .state import State, to_iso, utc_now
+from .ui.server import serve
+from .ui.service import ReviewService
+from .ui.store import UiStore
 from .worker import MANUAL_COMMENT_ID, Worker
 
 log = logging.getLogger("pr_reviewer")
@@ -87,6 +90,9 @@ def main(argv: list[str] | None = None) -> int:
     enqueue.add_argument("--dry-run", action="store_true")
     enqueue.add_argument("--force", action="store_true",
                          help="ignora 1 review por SHA e cooldown (limite diário e tamanho continuam)")
+    ui = commands.add_parser("ui", help="interface local para review manual (nunca publica sozinha)")
+    ui.add_argument("--port", type=int, default=8787)
+    ui.add_argument("--no-browser", action="store_true")
     reset = commands.add_parser("reset-cursor", help="reinicia o cursor de poll para agora")
     reset.add_argument("repo", nargs="?")
     args = parser.parse_args(argv)
@@ -100,6 +106,10 @@ def main(argv: list[str] | None = None) -> int:
             log.error("outro pr_reviewer já está rodando (daemon?). Pare com "
                       "`systemctl --user stop pr-reviewer` antes de rodar %s.", args.command)
             return 1
+    if args.command == "ui":
+        serve(ReviewService(config, UiStore(config.data_dir / "state.db")), args.port,
+              open_browser=not args.no_browser)
+        return 0
     state = State(config.data_dir / "state.db")
 
     if args.command == "run":

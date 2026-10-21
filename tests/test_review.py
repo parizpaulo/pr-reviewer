@@ -88,6 +88,11 @@ class BuildReviewTest(unittest.TestCase):
         self.assertEqual(plan.payload["body"], messages.ALL_GOOD)
         self.assertEqual(plan.payload["comments"], [])
 
+    def test_general_findings_accept_objects(self):
+        plan = self.build(general=[{"body": "Faltou guard.", "severity": "AJUSTA"}, "Texto solto."])
+        self.assertIn("- Faltou guard.", plan.payload["body"])
+        self.assertIn("- Texto solto.", plan.payload["body"])
+
     def test_general_findings_go_to_body(self):
         plan = self.build(general=["Faltou teste de regressão."])
         self.assertIn("- Faltou teste de regressão.", plan.payload["body"])

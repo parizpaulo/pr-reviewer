@@ -36,5 +36,7 @@ journalctl --user -u pr-reviewer -f             # logs do daemon
 - Mudança de comportamento exige teste novo ou ajustado em `tests/`. Mock do `gh` e do `run_review` como em `tests/test_worker.py`; nada de chamada real em teste.
 - Toda regra nova ou alterada (gatilho, limite, tier, re-review, reação, resposta) atualiza a tabela correspondente na seção "Regras" do `README.md` e, se tiver chave nova, o `config.example.toml`.
 - Os textos que vão para o PR ficam em `pr_reviewer/messages.py` e em `prompts/`: curtos, informais, em português, sem intro nem elogio.
+- A interface (`pr_reviewer/ui/`, `web/`) nunca publica no PR sem o clique explícito em um finding aprovado. Não crie fluxo que publique em lote, automaticamente ou ao terminar o review. Ela fica fora dos limites do daemon e não grava em `jobs`/`reviews`.
+- O front é JS puro sem build. Monte DOM com `h()`/`textContent`; `innerHTML` só para o markdown do relatório, que é escapado antes.
 - O Claude headless roda só com ferramentas de leitura (`READ_ONLY_TOOLS` em `pr_reviewer/claude_runner.py`). Não libere escrita, `git push`, `git fetch`, `git grep` nem `gh api` nessa lista, e não remova itens de `SECRET_PATHS`, `UNSAFE_GIT_ARGS` ou da checagem de `security.py`. Mudança nessas listas exige teste real barato (haiku, diretório temporário com `.env` falso) confirmando que o bloqueio continua.
 - Para medir custo e qualidade, use `data/runs.jsonl` e os relatórios em `data/reports/`. Não chute: os tetos e os tiers do `config.toml` foram calibrados com esses dados.

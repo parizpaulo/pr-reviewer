@@ -20,6 +20,10 @@ class ReviewPlan:
     dropped: list[str] = field(default_factory=list)
 
 
+def general_body(item: str | dict) -> str:
+    return (item.get("body") if isinstance(item, dict) else item) or ""
+
+
 def split_suggestion(body: str) -> tuple[str, str]:
     match = SUGGESTION_BLOCK.search(body)
     if not match:
@@ -47,14 +51,14 @@ def shorten(text: str, limit: int = MAX_TEXT_CHARS) -> str:
 def build_review(output: dict, diffs: dict[str, FileDiff], head_sha: str,
                  ignore_globs: tuple[str, ...]) -> ReviewPlan:
     plan = ReviewPlan(payload={})
-    texts = [*output.get("general", []), *(comment["body"] for comment in output.get("comments", []))]
+    general = [general_body(item).strip() for item in output.get("general", [])]
+    texts = [*general, *(comment["body"] for comment in output.get("comments", []))]
     secrets = find_secrets(texts)
     if secrets:
         raise UnsafeReview(secrets)
 
     inline_comments = []
-    body_items = [neutralize_mentions(shorten(item.strip()))
-                  for item in output.get("general", []) if item.strip()]
+    body_items = [neutralize_mentions(shorten(item)) for item in general if item]
 
     for comment in output.get("comments", []):
         path = comment["path"]

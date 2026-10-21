@@ -23,6 +23,30 @@ python3 -m unittest discover -s tests -t .
 
 No primeiro poll de cada repo o cursor começa em "agora": comentários antigos são ignorados. `reset-cursor [repo]` volta o cursor para agora.
 
+## Interface
+
+Review manual de qualquer PR configurado, com curadoria antes de publicar.
+
+```bash
+python3 -m pr_reviewer ui              # abre http://127.0.0.1:8787
+python3 -m pr_reviewer ui --port 9000 --no-browser
+```
+
+Cole o link do PR, ajuste modelo, esforço e teto (vêm pré-preenchidos com o tier sugerido) e clique em **Revisar PR**. Os findings aparecem separados por situação, com severidade, skill de origem e link para a linha no diff. Você edita o texto, aprova ou descarta, e publica um por um.
+
+| Regra | Comportamento |
+|---|---|
+| Nunca publica sozinha | o review só gera findings; nada vai para o GitHub sem clicar em **Publicar no PR** e confirmar no modal |
+| Publicação um por um | cada finding vira um comentário avulso: inline na linha, se ela existe no diff, ou comentário geral citando `path:linha` |
+| Só aprovado | finding pendente ou descartado não publica; publicado fica congelado e não publica duas vezes |
+| Linha recusada | se o GitHub recusar a linha (422), o comentário vai como geral |
+| Segurança do texto | antes de publicar, checa segredo e neutraliza `@menções` |
+| Fora dos limites do daemon | reviews da interface não contam em `daily_reviews` nem em `daily_budget_usd` e não marcam o commit como revisado |
+| Um por vez | só um review da interface roda por vez; teto máximo de US$ 10 por review |
+| Mesmas proteções do Claude | ferramentas só de leitura, `SECRET_PATHS`, `UNSAFE_GIT_ARGS`, worktree próprio (`data/worktrees/ui-*`) |
+| Acesso local | servidor só em `127.0.0.1`, token por sessão no header `X-PR-Reviewer-Token`, checagem de `Host`/`Origin` e CSP; outro site aberto no navegador não consegue disparar review nem publicar |
+| Histórico | reviews e findings ficam nas tabelas `ui_reviews`/`ui_findings` do `state.db`; review interrompido por restart vira erro |
+
 ## Rodar em background
 
 ```bash

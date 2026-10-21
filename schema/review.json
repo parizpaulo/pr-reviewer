@@ -1,26 +1,109 @@
 {
   "type": "object",
   "additionalProperties": false,
-  "required": ["comments", "general", "report_markdown"],
+  "required": [
+    "comments",
+    "general",
+    "report_markdown"
+  ],
   "properties": {
     "comments": {
       "type": "array",
       "items": {
         "type": "object",
         "additionalProperties": false,
-        "required": ["path", "line", "body"],
+        "required": [
+          "path",
+          "line",
+          "body"
+        ],
         "properties": {
-          "path": { "type": "string", "minLength": 1 },
-          "line": { "type": "integer", "minimum": 1 },
-          "start_line": { "type": ["integer", "null"], "minimum": 1 },
-          "body": { "type": "string", "minLength": 1 }
+          "path": {
+            "type": "string",
+            "minLength": 1
+          },
+          "line": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "start_line": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 1
+          },
+          "body": {
+            "type": "string",
+            "minLength": 1
+          },
+          "severity": {
+            "type": "string",
+            "enum": [
+              "BLOQUEIA",
+              "AJUSTA",
+              "PRE-EXISTENTE"
+            ]
+          },
+          "source": {
+            "type": "string",
+            "enum": [
+              "greenn-review",
+              "code-review-techfin",
+              "ambas"
+            ]
+          },
+          "title": {
+            "type": "string"
+          }
         }
       }
     },
     "general": {
       "type": "array",
-      "items": { "type": "string", "minLength": 1 }
+      "items": {
+        "anyOf": [
+          {
+            "type": "string",
+            "minLength": 1
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "body"
+            ],
+            "properties": {
+              "body": {
+                "type": "string",
+                "minLength": 1
+              },
+              "severity": {
+                "type": "string",
+                "enum": [
+                  "BLOQUEIA",
+                  "AJUSTA",
+                  "PRE-EXISTENTE"
+                ]
+              },
+              "source": {
+                "type": "string",
+                "enum": [
+                  "greenn-review",
+                  "code-review-techfin",
+                  "ambas"
+                ]
+              },
+              "title": {
+                "type": "string"
+              }
+            }
+          }
+        ]
+      }
     },
-    "report_markdown": { "type": "string" }
+    "report_markdown": {
+      "type": "string"
+    }
   }
 }
