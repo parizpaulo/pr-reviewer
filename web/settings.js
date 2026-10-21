@@ -14,14 +14,14 @@ export const THEMES = [
   { value: "light", label: "Claro" },
   { value: "dark", label: "Escuro" },
 ];
-export const MOTIONS = [
-  { value: "system", label: "Sistema" },
-  { value: "on", label: "Ligadas" },
-  { value: "off", label: "Desligadas" },
+export const FONTS = [
+  { value: "geist", label: "Geist", family: "\"Geist\", ui-sans-serif, system-ui, sans-serif" },
+  { value: "inter", label: "Inter", family: "\"Inter\", ui-sans-serif, system-ui, sans-serif" },
+  { value: "plex", label: "IBM Plex", family: "\"IBM Plex Sans\", ui-sans-serif, system-ui, sans-serif" },
+  { value: "system", label: "Sistema", family: "ui-sans-serif, system-ui, sans-serif" },
 ];
 
 const systemLight = window.matchMedia("(prefers-color-scheme: light)");
-const systemReducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
 
 function read() {
   try {
@@ -31,7 +31,8 @@ function read() {
   }
 }
 
-export const settings = { theme: "system", accent: "mono", motion: "system", ...read() };
+export const settings = { theme: "system", accent: "mono", font: "geist", ...read() };
+delete settings.motion;
 
 function save() {
   try {
@@ -42,9 +43,7 @@ function save() {
 }
 
 export function motionEnabled() {
-  if (settings.motion === "off") return false;
-  if (settings.motion === "on") return true;
-  return !systemReducedMotion.matches;
+  return true;
 }
 
 export function resolvedTheme() {
@@ -71,12 +70,18 @@ function applyAccent() {
   }
 }
 
+function applyFont() {
+  const font = FONTS.find(({ value }) => value === settings.font) || FONTS[0];
+  if (font.value === "geist") document.documentElement.style.removeProperty("--font-sans");
+  else document.documentElement.style.setProperty("--font-sans", font.family);
+}
+
 function applyTheme(origin) {
   const root = document.documentElement;
   const next = resolvedTheme();
   if (root.dataset.theme === next) return;
   const swap = () => { root.dataset.theme = next; };
-  if (!origin || !document.startViewTransition || !motionEnabled()) {
+  if (!origin || !document.startViewTransition) {
     swap();
     return;
   }
@@ -94,6 +99,7 @@ export function update(changes, origin) {
   Object.assign(settings, changes);
   save();
   applyAccent();
+  applyFont();
   applyTheme(origin);
 }
 
@@ -101,5 +107,6 @@ systemLight.addEventListener("change", () => applyTheme());
 
 export function init() {
   applyAccent();
+  applyFont();
   applyTheme();
 }
