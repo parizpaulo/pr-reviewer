@@ -47,6 +47,18 @@ CREATE TABLE IF NOT EXISTS reviews (
 """
 
 ACTIVE_STATUSES = ("queued", "running")
+REVIEW_EXTRA_COLUMNS = {
+    "title": "TEXT", "author": "TEXT", "requester": "TEXT", "model": "TEXT", "effort": "TEXT",
+    "input_tokens": "INTEGER", "output_tokens": "INTEGER", "cache_read_tokens": "INTEGER",
+    "cache_write_tokens": "INTEGER",
+}
+BACKFILL_REQUESTER = """
+UPDATE reviews SET requester = (
+    SELECT c.user FROM jobs j JOIN processed_comments c ON c.comment_id = j.comment_id
+    WHERE j.repo = reviews.repo AND j.pr = reviews.pr AND j.head_sha = reviews.head_sha
+    ORDER BY j.id DESC LIMIT 1
+) WHERE requester IS NULL
+"""
 
 
 def utc_now() -> datetime:
@@ -84,6 +96,12 @@ class State:
             job_columns = {row["name"] for row in self._conn.execute("PRAGMA table_info(jobs)")}
             if "cost_usd" not in job_columns:
                 self._conn.execute("ALTER TABLE jobs ADD COLUMN cost_usd REAL")
+            review_columns = {row["name"] for row in self._conn.execute("PRAGMA table_info(reviews)")}
+            missing = [name for name in REVIEW_EXTRA_COLUMNS if name not in review_columns]
+            for name in missing:
+                self._conn.execute(f"ALTER TABLE reviews ADD COLUMN {name} {REVIEW_EXTRA_COLUMNS[name]}")
+            if missing:
+                self._conn.execute(BACKFILL_REQUESTER)
 
     def _execute(self, sql: str, params: tuple = ()) -> sqlite3.Cursor:
         with self._lock:
@@ -221,11 +239,25 @@ class State:
         return row["total"]
 
     def record_review(self, repo: str, pr: int, head_sha: str, review_id: int | None,
-                      n_comments: int, duration_s: float, cost_usd: float | None) -> None:
+                      n_comments: int, duration_s: float, cost_usd: float | None,
+                      **details) -> None:
+        unknown = set(details) - set(REVIEW_EXTRA_COLUMNS)
+        if unknown:
+            raise ValueError(f"campos não permitidos: {', '.join(sorted(unknown))}")
+        columns = {"repo": repo, "pr": pr, "head_sha": head_sha, "review_id": review_id,
+                   "n_comments": n_comments, "duration_s": duration_s, "cost_usd": cost_usd,
+                   "finished_at": to_iso(utc_now()), **details}
         self._execute(
-            "INSERT OR REPLACE INTO reviews VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-            (repo, pr, head_sha, review_id, n_comments, duration_s, cost_usd, to_iso(utc_now())),
+            f"INSERT OR REPLACE INTO reviews ({', '.join(columns)}) "
+            f"VALUES ({', '.join('?' for _ in columns)})",
+            tuple(columns.values()),
         )
+
+    def comment_author(self, comment_id: int) -> str | None:
+        row = self._execute(
+            "SELECT user FROM processed_comments WHERE comment_id = ?", (comment_id,)
+        ).fetchone()
+        return row["user"] if row else None
 
     def summary(self) -> dict:
         jobs = self._execute(

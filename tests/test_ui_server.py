@@ -63,6 +63,14 @@ class UiServerTest(unittest.TestCase):
         status, body, _ = self.request("/api/findings/3/publish", "POST", {})
         self.assertEqual((status, json.loads(body)["error"]), (409, "só aprovado"))
 
+    def test_history_passes_query_and_rejects_bad_period(self):
+        with mock.patch("pr_reviewer.ui.server.insights.history", return_value=[{"pr": 1}]) as history:
+            status, body, _ = self.request("/api/history?from=2026-10-01&to=2026-10-07&source=auto")
+        self.assertEqual((status, json.loads(body)), (200, [{"pr": 1}]))
+        self.assertEqual(history.call_args.args[2:], ("2026-10-01", "2026-10-07", "auto"))
+        status, _, _ = self.request("/api/usage?from=2026-13-01")
+        self.assertEqual(status, 400)
+
     def test_index_carries_token_and_security_headers(self):
         status, body, headers = self.request("/", headers={TOKEN_HEADER: ""})
         self.assertEqual(status, 200)

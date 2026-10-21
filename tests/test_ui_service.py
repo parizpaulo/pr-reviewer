@@ -114,6 +114,15 @@ class ReviewServiceTest(unittest.TestCase):
             self.service.start_review(URL, "sonnet", "medium", 2)
         self.assertEqual(context.exception.status, 409)
 
+    def test_tokens_are_stored_with_the_review(self):
+        raw = {"modelUsage": {"opus": {"inputTokens": 1, "outputTokens": 2, "cacheReadInputTokens": 3,
+                                       "cacheCreationInputTokens": 4}}}
+        self.runner.return_value = ClaudeResult(OUTPUT, 0.8, 30.0, raw)
+        review = self.run_review()
+        self.assertEqual((review["input_tokens"], review["output_tokens"], review["cache_read_tokens"],
+                          review["cache_write_tokens"]), (1, 2, 3, 4))
+        self.assertEqual(self.store.list_reviews()[0]["total_tokens"], 10)
+
     def test_claude_failure_is_recorded_with_cost(self):
         self.runner.side_effect = ClaudeError("estourou", 1.1)
         review = self.run_review()

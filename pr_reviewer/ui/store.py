@@ -46,8 +46,9 @@ CREATE TABLE IF NOT EXISTS ui_findings (
 CREATE INDEX IF NOT EXISTS ui_findings_review ON ui_findings (review_id, id);
 """
 
+TOKEN_COLUMNS = ("input_tokens", "output_tokens", "cache_read_tokens", "cache_write_tokens")
 REVIEW_FIELDS = {"head_sha", "base_ref", "title", "author", "status", "phase", "error", "cost_usd",
-                 "duration_s", "report_markdown", "finished_at"}
+                 "duration_s", "report_markdown", "finished_at", *TOKEN_COLUMNS}
 FINDING_FIELDS = {"body", "status", "posted_url", "posted_at"}
 ACTIVE_STATUSES = ("queued", "running")
 
@@ -62,10 +63,17 @@ class UiStore:
         with self._lock:
             self._conn.execute("PRAGMA journal_mode=WAL")
             self._conn.executescript(SCHEMA)
+            columns = {row["name"] for row in self._conn.execute("PRAGMA table_info(ui_reviews)")}
+            for name in TOKEN_COLUMNS:
+                if name not in columns:
+                    self._conn.execute(f"ALTER TABLE ui_reviews ADD COLUMN {name} INTEGER")
 
     def _execute(self, sql: str, params: tuple = ()) -> sqlite3.Cursor:
         with self._lock:
             return self._conn.execute(sql, params)
+
+    def query(self, sql: str, params: tuple = ()) -> list[dict]:
+        return [dict(row) for row in self._execute(sql, params).fetchall()]
 
     def _update(self, table: str, allowed: set[str], row_id: int, fields: dict) -> None:
         unknown = set(fields) - allowed
@@ -95,6 +103,8 @@ class UiStore:
     def list_reviews(self, limit: int = 30) -> list[dict]:
         rows = self._execute(
             "SELECT r.id, r.repo, r.pr, r.title, r.model, r.effort, r.status, r.cost_usd, "
+            "COALESCE(r.input_tokens, 0) + COALESCE(r.output_tokens, 0) + COALESCE(r.cache_read_tokens, 0) "
+            "+ COALESCE(r.cache_write_tokens, 0) AS total_tokens, "
             "r.created_at, COUNT(f.id) AS findings, "
             "SUM(CASE WHEN f.status = 'posted' THEN 1 ELSE 0 END) AS posted "
             "FROM ui_reviews r LEFT JOIN ui_findings f ON f.review_id = r.id "

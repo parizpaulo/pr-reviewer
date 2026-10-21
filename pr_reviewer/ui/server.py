@@ -7,8 +7,10 @@ import webbrowser
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from urllib.parse import parse_qs, urlsplit
 
 from ..config import PROJECT_ROOT
+from . import insights
 from .service import ReviewService, UiError
 
 log = logging.getLogger(__name__)
@@ -19,6 +21,7 @@ STATIC_FILES = {
     "styles.css": "text/css; charset=utf-8",
     "app.js": JS,
     "fx.js": JS,
+    "insights.js": JS,
     "settings.js": JS,
     "theme-boot.js": JS,
     "vendor/motion.js": JS,
@@ -119,14 +122,20 @@ def make_handler(service: ReviewService, token: str, port: int):
         def _api(self, method: str, path: str) -> None:
             if not self._authorized():
                 return self._error(HTTPStatus.FORBIDDEN, "sem autorização")
+            self.query = parse_qs(urlsplit(self.path).query)
             try:
                 status, payload = self._route(method, path)
             except UiError as error:
                 return self._error(error.status, str(error))
+            except insights.InvalidPeriod as error:
+                return self._error(HTTPStatus.BAD_REQUEST, str(error))
             except Exception:
                 log.exception("ui: erro em %s %s", method, path)
                 return self._error(HTTPStatus.INTERNAL_SERVER_ERROR, "erro interno, veja o log")
             self._json(status, payload)
+
+        def _arg(self, name: str) -> str | None:
+            return self.query.get(name, [None])[0]
 
         def _route(self, method: str, path: str):
             if method == "GET" and path == "/api/options":
@@ -135,6 +144,13 @@ def make_handler(service: ReviewService, token: str, port: int):
                 return HTTPStatus.OK, service.preview(self._read_json().get("url", ""))
             if method == "GET" and path == "/api/reviews":
                 return HTTPStatus.OK, service.store.list_reviews()
+            if method == "GET" and path == "/api/history":
+                return HTTPStatus.OK, insights.history(service.store, service.config.github_user,
+                                                       self._arg("from"), self._arg("to"),
+                                                       self._arg("source") or "all")
+            if method == "GET" and path == "/api/usage":
+                return HTTPStatus.OK, insights.usage(service.store, service.config.github_user,
+                                                     self._arg("from"), self._arg("to"))
             if method == "POST" and path == "/api/reviews":
                 data = self._read_json()
                 review_id = service.start_review(data.get("url", ""), data.get("model"),

@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from .config import PROJECT_ROOT, Config, Tier
+from .usage import extract_tokens
 
 PROMPTS_DIR = PROJECT_ROOT / "prompts"
 PROMPT_PATH = PROMPTS_DIR / "review.md"
@@ -38,10 +39,12 @@ MAX_PREVIOUS_COMMENTS = 40
 
 
 class ClaudeError(RuntimeError):
-    def __init__(self, message: str, cost_usd: float | None = None, public_reason: str = "erro interno"):
+    def __init__(self, message: str, cost_usd: float | None = None, public_reason: str = "erro interno",
+                 tokens: dict | None = None):
         super().__init__(message)
         self.cost_usd = cost_usd
         self.public_reason = public_reason
+        self.tokens = tokens
 
 
 @dataclass(frozen=True)
@@ -56,6 +59,10 @@ class ClaudeResult:
     cost_usd: float | None
     duration_s: float
     raw: dict
+
+    @property
+    def tokens(self) -> dict | None:
+        return extract_tokens(self.raw)
 
 
 def _bullets(items: list[str]) -> str:
@@ -133,14 +140,16 @@ def run_review(config: Config, tier: Tier, cwd: Path, prompt: str) -> ClaudeResu
         raise ClaudeError(f"saída do claude não é JSON (exit {returncode}): {detail}") from error
 
     cost = raw.get("total_cost_usd")
+    tokens = extract_tokens(raw)
     if raw.get("is_error") or raw.get("subtype") != "success":
         public = ("estourou o orçamento do review" if "budget" in str(raw.get("subtype"))
                   else "o Claude terminou com erro")
         raise ClaudeError(
-            f"claude terminou com {raw.get('subtype')}: {str(raw.get('result'))[:300]}", cost, public)
+            f"claude terminou com {raw.get('subtype')}: {str(raw.get('result'))[:300]}", cost, public,
+            tokens)
 
     output = raw.get("structured_output")
     if not isinstance(output, dict) or not isinstance(output.get("comments"), list):
-        raise ClaudeError("claude não devolveu structured_output no schema", cost)
+        raise ClaudeError("claude não devolveu structured_output no schema", cost, tokens=tokens)
 
     return ClaudeResult(output, cost, duration, raw)

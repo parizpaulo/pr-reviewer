@@ -1,4 +1,5 @@
 import * as fx from "./fx.js";
+import { createInsights, formatTokens, tokenBreakdown } from "./insights.js";
 import { ACCENTS, MOTIONS, THEMES, init as initSettings, settings, update as updateSettings } from "./settings.js";
 
 const TOKEN = document.querySelector('meta[name="pr-reviewer-token"]').content;
@@ -254,7 +255,7 @@ async function loadHistory() {
       h("span", { class: "history-name" },
         review.title || `${shortRepo(review.repo)}#${review.pr}`,
         h("span", { class: "history-sub" },
-          `${shortRepo(review.repo)}#${review.pr}  ${review.model}/${review.effort}`)),
+          `${shortRepo(review.repo)}#${review.pr}  ${review.model}/${review.effort}${review.total_tokens ? `  ${formatTokens(review.total_tokens)} tokens` : ""}`)),
       h("span", { class: "history-cost", title: `${review.posted || 0} de ${review.findings || 0} findings publicados` },
         review.status === "error" ? "erro" : money(review.cost_usd))),
     )));
@@ -266,6 +267,7 @@ async function loadHistory() {
 async function openReview(id) {
   clearTimeout(state.pollTimer);
   state.reviewId = id;
+  showPage("review", false);
   history.replaceState(null, "", `#review=${id}`);
   await refreshReview();
 }
@@ -308,6 +310,9 @@ function renderRun() {
   meta.push(h("span", { class: "chip" }, `${MODEL_LABELS[review.model] || review.model} ${EFFORT_LABELS[review.effort] || review.effort}`));
   if (review.duration_s) meta.push(h("span", { class: "chip mono" }, duration(review.duration_s)));
   meta.push(h("span", { class: "chip mono" }, review.cost_usd === null ? `teto ${money(review.max_budget_usd)}` : money(review.cost_usd)));
+  const totalTokens = ["input_tokens", "output_tokens", "cache_read_tokens", "cache_write_tokens"]
+    .reduce((sum, key) => (review[key] === null || review[key] === undefined ? sum : (sum ?? 0) + review[key]), null);
+  if (totalTokens !== null) meta.push(h("span", { class: "chip mono", title: tokenBreakdown(review) }, `${formatTokens(totalTokens)} tokens`));
   $("run-meta").replaceChildren(...meta);
 
   renderProgress();
@@ -645,7 +650,35 @@ function openSettings() {
   renderSettings();
 }
 
+const PAGES = ["review", "history", "usage"];
+let insights;
+
+function showPage(page, updateHash = true) {
+  for (const name of PAGES) $(`page-${name}`).hidden = name !== page;
+  for (const link of document.querySelectorAll(".topnav-link")) {
+    if (link.dataset.page === page) link.setAttribute("aria-current", "page");
+    else link.removeAttribute("aria-current");
+  }
+  $("crumb").hidden = page !== "review";
+  document.querySelector(".crumb-sep").hidden = page !== "review";
+  if (page === "review") $("crumb").textContent = state.review ? `${shortRepo(state.review.repo)}#${state.review.pr}` : "Novo review";
+  if (updateHash) history.replaceState(null, "", page === "review" ? (state.reviewId ? `#review=${state.reviewId}` : "#") : `#${page}`);
+  if (page === "history") insights.loadHistoryPage();
+  if (page === "usage") insights.loadUsagePage();
+}
+
+function routeFromHash() {
+  const review = location.hash.match(/review=(\d+)/);
+  if (review) return openReview(Number(review[1]));
+  const page = location.hash.replace("#", "");
+  showPage(PAGES.includes(page) ? page : "review", false);
+}
+
 async function init() {
+  insights = createInsights({ api, h, renderSegmented, toast, openReview, money });
+  for (const link of document.querySelectorAll(".topnav-link")) {
+    link.addEventListener("click", () => showPage(link.dataset.page));
+  }
   initSettings();
   $("open-settings").addEventListener("click", openSettings);
   $("close-settings").addEventListener("click", () => $("settings").close());
@@ -672,8 +705,7 @@ async function init() {
   }
   renderLauncher();
   await loadHistory();
-  const match = location.hash.match(/review=(\d+)/);
-  if (match) openReview(Number(match[1]));
+  routeFromHash();
 }
 
 init();

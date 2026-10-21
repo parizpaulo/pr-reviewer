@@ -188,6 +188,17 @@ class WorkerTest(unittest.TestCase):
         self.run_review.assert_not_called()
         self.assertIn("Orçamento diário", self.gh.post_issue_comment.call_args.args[2])
 
+    def test_review_records_requester_model_and_tokens(self):
+        usage = {"modelUsage": {"sonnet": {"inputTokens": 5, "outputTokens": 7, "cacheReadInputTokens": 100,
+                                           "cacheCreationInputTokens": 20}}}
+        self.run_review.return_value = ClaudeResult(OUTPUT, 0.4, 10.0, {"permission_denials": [], **usage})
+        self.state.mark_comment_processed(77, "org/repo", 10, "dev1", "trigger")
+        self.process()
+        row = dict(self.state._execute("SELECT * FROM reviews").fetchone())
+        self.assertEqual((row["requester"], row["model"], row["title"]), ("dev1", "sonnet", None))
+        self.assertEqual((row["input_tokens"], row["output_tokens"], row["cache_read_tokens"],
+                          row["cache_write_tokens"]), (5, 7, 100, 20))
+
     def test_manual_job_does_not_touch_reactions(self):
         self.process(comment_id=0)
         self.gh.add_reaction.assert_not_called()

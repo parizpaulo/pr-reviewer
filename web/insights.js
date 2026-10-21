@@ -1,0 +1,197 @@
+import * as fx from "./fx.js";
+
+const PRESETS = [
+  { value: "today", label: "Hoje", days: 1 },
+  { value: "7", label: "7 dias", days: 7 },
+  { value: "30", label: "30 dias", days: 30 },
+  { value: "90", label: "90 dias", days: 90 },
+  { value: "custom", label: "Período" },
+];
+const SOURCES = [
+  { value: "all", label: "Todos" },
+  { value: "auto", label: "Automático" },
+  { value: "ui", label: "Interface" },
+];
+const GITHUB_URL = /^https:\/\/github\.com\//;
+const compact = new Intl.NumberFormat("pt-BR", { notation: "compact", maximumFractionDigits: 1 });
+const whole = new Intl.NumberFormat("pt-BR");
+const dateTime = new Intl.DateTimeFormat("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
+
+export function formatTokens(value) {
+  return value === null || value === undefined ? "—" : compact.format(value);
+}
+
+export function tokenBreakdown(row) {
+  if (row.input_tokens === null || row.input_tokens === undefined) return "Tokens não registrados para este review";
+  return [
+    `Entrada: ${whole.format(row.input_tokens || 0)}`,
+    `Saída: ${whole.format(row.output_tokens || 0)}`,
+    `Cache lido: ${whole.format(row.cache_read_tokens || 0)}`,
+    `Cache gravado: ${whole.format(row.cache_write_tokens || 0)}`,
+  ].join("\n");
+}
+
+function isoDay(date) {
+  const local = new Date(date.getTime() - date.getTimezoneOffset() * 60000);
+  return local.toISOString().slice(0, 10);
+}
+
+function presetRange(preset) {
+  const option = PRESETS.find((item) => item.value === preset);
+  const end = new Date();
+  const start = new Date();
+  start.setDate(end.getDate() - (option.days - 1));
+  return { from: isoDay(start), to: isoDay(end) };
+}
+
+export function createInsights({ api, h, renderSegmented, toast, openReview, money }) {
+  const pages = {
+    history: { preset: "7", from: null, to: null, source: "all" },
+    usage: { preset: "30", from: null, to: null },
+  };
+
+  function range(page) {
+    const config = pages[page];
+    if (config.preset !== "custom") return presetRange(config.preset);
+    return { from: config.from, to: config.to };
+  }
+
+  function renderPeriod(page, onChange) {
+    const config = pages[page];
+    const container = document.getElementById(`${page}-period`);
+    const segmented = container.querySelector(".segmented") || h("div", { class: "segmented segmented-inline", role: "radiogroup", "aria-label": "Período" });
+    const dates = container.querySelector(".period-dates") || h("div", { class: "period-dates" });
+    if (!segmented.id) segmented.id = `${page}-presets`;
+    if (!container.contains(segmented)) container.replaceChildren(segmented, dates);
+    renderSegmented(segmented.id, PRESETS, config.preset, null, (value) => {
+      config.preset = value;
+      if (value === "custom" && !config.from) Object.assign(config, presetRange("30"));
+      renderPeriod(page, onChange);
+      onChange();
+    });
+    dates.hidden = config.preset !== "custom";
+    if (!dates.hidden) {
+      const today = isoDay(new Date());
+      const from = h("input", { type: "date", class: "date-input", value: config.from, max: today, "aria-label": "De" });
+      const to = h("input", { type: "date", class: "date-input", value: config.to, max: today, "aria-label": "Até" });
+      const apply = () => {
+        config.from = from.value;
+        config.to = to.value;
+        if (config.from && config.to) onChange();
+      };
+      from.addEventListener("change", apply);
+      to.addEventListener("change", apply);
+      dates.replaceChildren(from, h("span", { class: "period-sep" }, "até"), to);
+    }
+  }
+
+  function stat(label, value, title) {
+    return h("div", { class: "stat", title }, h("span", { class: "stat-label" }, label), h("span", { class: "stat-value" }, value));
+  }
+
+  function query(page, extra = {}) {
+    const params = new URLSearchParams({ ...range(page), ...extra });
+    return params.toString();
+  }
+
+  async function loadHistoryPage() {
+    const config = pages.history;
+    renderPeriod("history", loadHistoryPage);
+    renderSegmented("history-source", SOURCES, config.source, null, (value) => { config.source = value; loadHistoryPage(); });
+    let rows;
+    try {
+      rows = await api("GET", `/api/history?${query("history", { source: config.source })}`);
+    } catch (error) {
+      toast(error.message, "error");
+      return;
+    }
+    const tokens = rows.some((row) => row.tokens !== null) ? rows.reduce((sum, row) => sum + (row.tokens || 0), 0) : null;
+    const cost = rows.reduce((sum, row) => sum + (row.cost_usd || 0), 0);
+    document.getElementById("history-stats").replaceChildren(
+      stat("Reviews", whole.format(rows.length)),
+      stat("PRs", whole.format(new Set(rows.map((row) => `${row.repo}#${row.pr}`)).size)),
+      stat("Tokens", formatTokens(tokens), tokens === null ? "Nenhum review do período tem tokens registrados" : `${whole.format(tokens)} tokens`),
+      stat("Custo", money(cost)),
+    );
+    const body = document.getElementById("history-rows");
+    if (!rows.length) {
+      body.replaceChildren(h("tr", {}, h("td", { colspan: 8, class: "table-empty" }, "Nenhum review nesse período. Troque o período ou a origem.")));
+      return;
+    }
+    body.replaceChildren(...rows.map((row) => {
+      const prUrl = `https://github.com/${row.repo}/pull/${row.pr}`;
+      const prCell = h("td", {}, h("div", { class: "pr-cell" },
+        h("a", { class: "pr-link", href: GITHUB_URL.test(prUrl) ? prUrl : "#", target: "_blank", rel: "noreferrer" },
+          h("span", { class: "mono" }, `${row.repo.split("/")[1]}#${row.pr}`)),
+        h("span", { class: "pr-title" }, row.title || "")));
+      const sourceBadge = h("span", { class: "source-badge", "data-source": row.source }, row.source === "auto" ? "Automático" : "Interface");
+      const tr = h("tr", {},
+        h("td", { class: "mono when" }, row.at ? dateTime.format(new Date(row.at)) : "—"),
+        prCell,
+        h("td", {}, sourceBadge),
+        h("td", {}, row.requester || "—"),
+        h("td", { class: "muted" }, row.model ? `${row.model}${row.effort ? ` / ${row.effort}` : ""}` : "—"),
+        h("td", { class: "num", title: row.source === "ui" ? `${row.comments} de ${row.findings} findings publicados` : null },
+          row.source === "ui" ? `${row.comments}/${row.findings}` : String(row.comments ?? "—")),
+        h("td", { class: "num", title: tokenBreakdown(row) }, formatTokens(row.tokens)),
+        h("td", { class: "num" }, money(row.cost_usd)));
+      if (row.source === "ui" && row.ui_id) {
+        tr.classList.add("is-clickable");
+        tr.title = "Abrir os findings deste review";
+        tr.addEventListener("click", (event) => { if (!event.target.closest("a")) openReview(row.ui_id); });
+      }
+      return tr;
+    }));
+  }
+
+  function rankingList(id, items, detail) {
+    const list = document.getElementById(id);
+    if (!items.length) {
+      list.replaceChildren(h("li", { class: "ranking-empty" }, "Ninguém nesse período."));
+      return;
+    }
+    const max = Math.max(...items.map((item) => item.reviews));
+    const rows = items.slice(0, 10).map((item, index) => {
+      const bar = h("span", { class: "ranking-bar" });
+      bar.style.width = `${Math.max(4, (item.reviews / max) * 100)}%`;
+      return h("li", { class: "ranking-row", title: detail(item) },
+        h("span", { class: "ranking-pos mono" }, String(index + 1)),
+        h("span", { class: "ranking-body" },
+          h("span", { class: "ranking-name" }, item.name),
+          h("span", { class: "ranking-track" }, bar),
+          h("span", { class: "ranking-sub" },
+            item.auto ? h("span", { class: "chip" }, `${item.auto} automático`) : null,
+            item.ui ? h("span", { class: "chip" }, `${item.ui} interface`) : null,
+            item.tokens ? h("span", { class: "chip mono" }, `${formatTokens(item.tokens)} tokens`) : null)),
+        h("span", { class: "ranking-count mono" }, whole.format(item.reviews)));
+    });
+    list.replaceChildren(...rows);
+    fx.dealIn(rows);
+  }
+
+  async function loadUsagePage() {
+    renderPeriod("usage", loadUsagePage);
+    let report;
+    try {
+      report = await api("GET", `/api/usage?${query("usage")}`);
+    } catch (error) {
+      toast(error.message, "error");
+      return;
+    }
+    const { totals } = report;
+    document.getElementById("usage-stats").replaceChildren(
+      stat("Reviews", whole.format(totals.reviews), `${totals.auto} automáticos, ${totals.ui} pela interface`),
+      stat("PRs", whole.format(totals.prs)),
+      stat("Devs pedindo", whole.format(report.requesters.length)),
+      stat("Projetos", whole.format(report.repos.length)),
+      stat("Tokens", totals.tokens ? formatTokens(totals.tokens) : "—", totals.tokens ? `${whole.format(totals.tokens)} tokens` : "Nenhum review do período tem tokens registrados"),
+      stat("Custo", money(totals.cost_usd)),
+    );
+    const detail = (item) => `${item.reviews} reviews em ${item.prs} PRs, ${whole.format(item.tokens)} tokens, ${money(item.cost_usd)}`;
+    rankingList("rank-requesters", report.requesters, detail);
+    rankingList("rank-repos", report.repos.map((item) => ({ ...item, name: item.name.split("/")[1] || item.name })), detail);
+    rankingList("rank-authors", report.authors, detail);
+  }
+
+  return { loadHistoryPage, loadUsagePage };
+}

@@ -22,13 +22,18 @@
     </a>
     <span class="crumb-sep" aria-hidden="true">/</span>
     <span class="crumb" id="crumb">Novo review</span>
+    <nav class="topnav" aria-label="Seções">
+      <button class="topnav-link" type="button" data-page="review" aria-current="page">Revisar</button>
+      <button class="topnav-link" type="button" data-page="history">Histórico</button>
+      <button class="topnav-link" type="button" data-page="usage">Uso</button>
+    </nav>
     <span class="topbar-note">Nada vai para o PR sem você clicar em publicar</span>
     <button class="icon-button" id="open-settings" type="button" aria-label="Configurações" aria-haspopup="dialog">
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15.5a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7Z"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1.08-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1.08 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z"/></svg>
     </button>
   </header>
 
-  <div class="shell">
+  <div class="shell" id="page-review">
     <aside class="rail">
       <form class="launcher" id="launcher" autocomplete="off">
         <label class="field">
@@ -116,6 +121,64 @@
       </section>
     </main>
   </div>
+
+  <section class="page" id="page-history" hidden aria-labelledby="history-page-title">
+    <div class="page-head">
+      <div>
+        <h1 id="history-page-title">Histórico de reviews</h1>
+        <p>PRs revisados pelo comentário <span class="mono">@parizpaulo review</span> e pela interface.</p>
+      </div>
+    </div>
+    <div class="page-toolbar">
+      <div class="period" id="history-period"></div>
+      <div class="segmented segmented-inline" id="history-source" role="radiogroup" aria-label="Origem"></div>
+    </div>
+    <div class="stats" id="history-stats"></div>
+    <div class="table-wrap">
+      <table class="data-table">
+        <thead>
+          <tr>
+            <th scope="col">Quando</th>
+            <th scope="col">PR</th>
+            <th scope="col">Origem</th>
+            <th scope="col">Pedido por</th>
+            <th scope="col">Modelo</th>
+            <th scope="col" class="num">Comentários</th>
+            <th scope="col" class="num">Tokens</th>
+            <th scope="col" class="num">Custo</th>
+          </tr>
+        </thead>
+        <tbody id="history-rows"></tbody>
+      </table>
+    </div>
+  </section>
+
+  <section class="page" id="page-usage" hidden aria-labelledby="usage-page-title">
+    <div class="page-head">
+      <div>
+        <h1 id="usage-page-title">Uso do review</h1>
+        <p>Quem mais pede review e quais projetos mais passam por ele.</p>
+      </div>
+    </div>
+    <div class="page-toolbar">
+      <div class="period" id="usage-period"></div>
+    </div>
+    <div class="stats" id="usage-stats"></div>
+    <div class="rankings">
+      <section class="ranking" aria-labelledby="rank-devs-title">
+        <h2 id="rank-devs-title">Devs que mais pedem review</h2>
+        <ol class="ranking-list" id="rank-requesters"></ol>
+      </section>
+      <section class="ranking" aria-labelledby="rank-repos-title">
+        <h2 id="rank-repos-title">Projetos mais revisados</h2>
+        <ol class="ranking-list" id="rank-repos"></ol>
+      </section>
+      <section class="ranking" aria-labelledby="rank-authors-title">
+        <h2 id="rank-authors-title">Autores de PR mais revisados</h2>
+        <ol class="ranking-list" id="rank-authors"></ol>
+      </section>
+    </div>
+  </section>
 
   <dialog class="modal" id="publish-modal">
     <div class="modal-body">

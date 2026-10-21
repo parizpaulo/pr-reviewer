@@ -156,7 +156,7 @@ class ReviewService:
                                         self.config.ignore_globs)
             self.store.add_findings(review_id, findings)
             self.store.update_review(
-                review_id, status="done", phase="done", cost_usd=result.cost_usd,
+                review_id, status="done", phase="done", cost_usd=result.cost_usd, **(result.tokens or {}),
                 duration_s=round(time.monotonic() - started, 1),
                 report_markdown=result.output.get("report_markdown", ""),
                 finished_at=to_iso(utc_now()),
@@ -166,11 +166,12 @@ class ReviewService:
         except Exception as error:
             log.exception("ui: review %s falhou", review_id)
             cost = error.cost_usd if isinstance(error, ClaudeError) else None
+            tokens = (error.tokens if isinstance(error, ClaudeError) else None) or {}
             message = error.stderr.strip()[:300] if isinstance(error, gh.GhError) else str(error)[:500]
             if not isinstance(error, (ClaudeError, JobFailed, gh.GhError)):
                 message = f"erro interno: {message}"
             self.store.update_review(review_id, status="error", phase="error", error=message,
-                                     cost_usd=cost, duration_s=round(time.monotonic() - started, 1),
+                                     cost_usd=cost, **tokens, duration_s=round(time.monotonic() - started, 1),
                                      finished_at=to_iso(utc_now()))
 
     def review_detail(self, review_id: int) -> dict:

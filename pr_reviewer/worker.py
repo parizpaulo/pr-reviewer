@@ -126,15 +126,20 @@ class Worker:
             cost_usd=result.cost_usd, claude_s=round(result.duration_s, 1),
             inline=plan.inline, moved_to_body=plan.moved_to_body, dropped=plan.dropped,
             permission_denials=len(result.raw.get("permission_denials") or []),
+            tokens=result.tokens,
             report=str(report_path),
         )
 
         review_id = self._post_review(job, plan)
         record["review_id"] = review_id
         if not self.dry_run:
-            self.state.record_review(job.repo, job.pr, head_sha, review_id,
-                                     plan.inline + plan.moved_to_body, result.duration_s,
-                                     result.cost_usd)
+            tokens = None if record.get("cached") else result.tokens
+            self.state.record_review(
+                job.repo, job.pr, head_sha, review_id, plan.inline + plan.moved_to_body,
+                result.duration_s, result.cost_usd,
+                title=pull.get("title"), author=(pull.get("user") or {}).get("login"),
+                requester=self.state.comment_author(job.comment_id),
+                model=record.get("model"), effort=record.get("effort"), **(tokens or {}))
         return None
 
     def _run_claude(self, job: Job, record: dict, repo_config: RepoConfig, cwd: Path, pull: dict,
