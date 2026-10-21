@@ -77,6 +77,7 @@ class InsightsTest(unittest.TestCase):
         self.assertEqual(report["totals"]["tokens"], 800)
         self.assertEqual(report["totals"]["cost_usd"], 2.2)
         self.assertEqual(report["repos"][0]["name"], "org/back")
+        self.assertEqual({item["name"] for item in report["models"]}, {"opus", "sonnet"})
         names = [item["name"] for item in report["requesters"]]
         self.assertEqual(set(names), {"dev1", "dev2", "me"})
 

@@ -89,5 +89,5 @@ def usage(store: UiStore, github_user: str, start: str | None, end: str | None) 
         },
         "requesters": _rank(rows, "requester"),
         "repos": _rank(rows, "repo"),
-        "authors": _rank(rows, "author"),
+        "models": _rank(rows, "model"),
     }

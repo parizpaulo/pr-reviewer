@@ -48,7 +48,7 @@ Cole o link do PR, ajuste modelo, esforço e teto (vêm pré-preenchidos com o t
 | Histórico | reviews e findings ficam nas tabelas `ui_reviews`/`ui_findings` do `state.db`; review interrompido por restart vira erro |
 | Tokens | cada review guarda entrada, saída, cache lido e cache gravado (somados de todos os modelos usados); o total aparece no cabeçalho do review, com o detalhe ao passar o mouse |
 | Aba Histórico | une os reviews automáticos (`@parizpaulo review`) e os da interface; filtra por período (hoje, 7, 30, 90 dias ou datas) e por origem; mostra quem pediu, modelo, comentários, tokens e custo |
-| Aba Uso | no período escolhido: totais, devs que mais pedem review, projetos mais revisados e autores de PR mais revisados |
+| Aba Uso | no período escolhido: totais, devs que mais pedem review, projetos mais revisados e gasto por modelo (reviews, tokens e custo médio por review, para calibrar os tiers) |
 | Configurações | engrenagem no topo: tema (sistema, claro, escuro), cor principal (presets ou qualquer cor); fica salvo no navegador |
 | Animações | [Motion](https://motion.dev) 11.11.13 vendorizado em `web/vendor/` (MIT, sem CDN); sempre ligadas |
 

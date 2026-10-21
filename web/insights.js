@@ -144,7 +144,7 @@ export function createInsights({ api, h, renderSegmented, toast, openReview, mon
     }));
   }
 
-  function rankingList(id, items, detail) {
+  function rankingList(id, items, detail, extra = () => null) {
     const list = document.getElementById(id);
     if (!items.length) {
       list.replaceChildren(h("li", { class: "ranking-empty" }, "Ninguém nesse período."));
@@ -162,7 +162,8 @@ export function createInsights({ api, h, renderSegmented, toast, openReview, mon
           h("span", { class: "ranking-sub" },
             item.auto ? h("span", { class: "chip" }, `${item.auto} automático`) : null,
             item.ui ? h("span", { class: "chip" }, `${item.ui} interface`) : null,
-            item.tokens ? h("span", { class: "chip mono" }, `${formatTokens(item.tokens)} tokens`) : null)),
+            item.tokens ? h("span", { class: "chip mono" }, `${formatTokens(item.tokens)} tokens`) : null,
+            extra(item))),
         h("span", { class: "ranking-count mono" }, whole.format(item.reviews)));
     });
     list.replaceChildren(...rows);
@@ -190,7 +191,8 @@ export function createInsights({ api, h, renderSegmented, toast, openReview, mon
     const detail = (item) => `${item.reviews} reviews em ${item.prs} PRs, ${whole.format(item.tokens)} tokens, ${money(item.cost_usd)}`;
     rankingList("rank-requesters", report.requesters, detail);
     rankingList("rank-repos", report.repos.map((item) => ({ ...item, name: item.name.split("/")[1] || item.name })), detail);
-    rankingList("rank-authors", report.authors, detail);
+    rankingList("rank-models", report.models, detail,
+      (item) => h("span", { class: "chip mono", title: "Custo médio por review" }, `${money(item.cost_usd / item.reviews)} por review`));
   }
 
   return { loadHistoryPage, loadUsagePage };
