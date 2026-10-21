@@ -676,15 +676,25 @@ function renderSettings() {
     if (value !== "mono") swatch.style.setProperty("--swatch", value);
     return swatch;
   });
-  const customInput = h("input", { type: "color", "aria-label": "Escolher outra cor", value: preset || settings.accent === "mono" ? "#d9775a" : settings.accent });
+  const customInput = h("input", {
+    type: "color",
+    id: "accent-custom",
+    class: "color-anchor",
+    tabindex: "-1",
+    "aria-hidden": "true",
+    value: preset || settings.accent === "mono" ? "#d9775a" : settings.accent,
+  });
   customInput.addEventListener("input", () => pick(customInput.value));
-  const custom = h("label", {
+  const custom = h("button", {
+    type: "button",
     class: "swatch swatch-custom",
     title: "Escolher outra cor",
+    "aria-label": "Escolher outra cor",
     "aria-checked": String(!preset),
-  }, customInput, icon(preset ? "plus" : "check"));
+    onclick: () => customInput.showPicker ? customInput.showPicker() : customInput.click(),
+  }, icon(preset ? "plus" : "check"));
   if (!preset) custom.style.setProperty("--swatch", settings.accent);
-  $("accent-options").replaceChildren(...swatches, custom);
+  $("accent-options").replaceChildren(...swatches, custom, customInput);
   $("accent-name").textContent = preset ? preset.label : `Personalizada ${settings.accent}`;
 }
 

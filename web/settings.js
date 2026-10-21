@@ -3,7 +3,7 @@ const HEX = /^#[0-9a-f]{6}$/i;
 
 export const ACCENTS = [
   { value: "mono", label: "Monocromático" },
-  { value: "#d9775a", label: "Mascote" },
+  { value: "#d9775a", label: "Laranja" },
   { value: "#0070f3", label: "Azul" },
   { value: "#10b981", label: "Verde" },
   { value: "#8b5cf6", label: "Violeta" },
