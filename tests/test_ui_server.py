@@ -32,7 +32,7 @@ class UiServerTest(unittest.TestCase):
                                          method=method, headers=all_headers)
         try:
             with urllib.request.urlopen(request) as response:
-                return response.status, response.read().decode(), response.headers
+                return response.status, response.read().decode(errors="replace"), response.headers
         except urllib.error.HTTPError as error:
             return error.code, error.read().decode(), error.headers
 
@@ -69,8 +69,15 @@ class UiServerTest(unittest.TestCase):
         self.assertIn(TOKEN, body)
         self.assertIn("frame-ancestors 'none'", headers["Content-Security-Policy"])
 
+    def test_icons_are_served_as_png(self):
+        status, _, headers = self.request("/static/icons/happy.png")
+        self.assertEqual((status, headers["Content-Type"]), (200, "image/png"))
+        self.assertEqual(self.request("/static/icons/happy-face.png")[0], 200)
+
     def test_only_known_static_files_are_served(self):
-        for path in ("/static/../config.toml", "/static/config.toml", "/config.toml"):
+        for path in ("/static/../config.toml", "/static/config.toml", "/config.toml",
+                     "/static/icons/../../config.toml", "/static/icons/nope.png",
+                     "/static/icons/Happy.png", "/static/icons/happy-face-x.png"):
             self.assertEqual(self.request(path)[0], 404)
 
     def test_non_json_body_is_rejected(self):

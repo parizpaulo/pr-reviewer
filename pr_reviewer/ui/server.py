@@ -22,6 +22,7 @@ CONTENT_SECURITY_POLICY = (
     "font-src https://fonts.gstatic.com; img-src 'self' data: https://avatars.githubusercontent.com; "
     "connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"
 )
+ICON_ROUTE = re.compile(r"^icons/([a-z]+(?:-face)?)\.png$")
 REVIEW_ROUTE = re.compile(r"^/api/reviews/(\d+)$")
 FINDING_ROUTE = re.compile(r"^/api/findings/(\d+)$")
 PUBLISH_ROUTE = re.compile(r"^/api/findings/(\d+)/publish$")
@@ -101,6 +102,10 @@ def make_handler(service: ReviewService, token: str, port: int):
             name = path.removeprefix("/static/")
             if name in STATIC_FILES:
                 return self._send(HTTPStatus.OK, (WEB_DIR / name).read_bytes(), STATIC_FILES[name])
+            icon = ICON_ROUTE.match(name)
+            if icon and (WEB_DIR / "icons" / f"{icon.group(1)}.png").is_file():
+                return self._send(HTTPStatus.OK, (WEB_DIR / "icons" / f"{icon.group(1)}.png").read_bytes(),
+                                  "image/png")
             self._error(HTTPStatus.NOT_FOUND, "não encontrado")
 
         def _api(self, method: str, path: str) -> None:

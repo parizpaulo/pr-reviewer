@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="pr-reviewer-token" content="__PR_REVIEWER_TOKEN__">
   <title>pr-reviewer</title>
+  <link rel="icon" type="image/png" href="/static/icons/favicon.png">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500&display=swap">
@@ -14,7 +15,7 @@
 <body>
   <header class="topbar">
     <a class="brand" href="/" aria-label="pr-reviewer, início">
-      <svg class="brand-mark" viewBox="0 0 76 65" aria-hidden="true"><path d="M37.5 0L75 65H0z"/></svg>
+      <img class="brand-mark" src="/static/icons/investigating.png" alt="">
       <span>pr-reviewer</span>
     </a>
     <span class="crumb-sep" aria-hidden="true">/</span>
@@ -63,7 +64,7 @@
 
     <main class="main" id="main">
       <div class="empty" id="empty">
-        <svg class="empty-mark" viewBox="0 0 76 65" aria-hidden="true"><path d="M37.5 0L75 65H0z"/></svg>
+        <img class="empty-mark" src="/static/icons/investigating.png" alt="">
         <h1>Cole o link de um PR para começar</h1>
         <p>O review roda as skills greenn-review e code-review-techfin. Você lê cada finding, ajusta o texto e decide o que vai para o PR.</p>
       </div>
@@ -113,7 +114,10 @@
 
   <dialog class="modal" id="publish-modal">
     <div class="modal-body">
-      <h2>Publicar no PR</h2>
+      <div class="modal-head">
+        <img class="modal-mascot" src="/static/icons/pleading.png" alt="">
+        <h2>Publicar no PR</h2>
+      </div>
       <p class="modal-destination" id="modal-destination"></p>
       <pre class="modal-preview" id="modal-preview"></pre>
       <p class="modal-note">O comentário sai com a sua conta do GitHub e fica visível para o time.</p>

@@ -111,7 +111,7 @@ class UiStore:
 
     def fail_interrupted(self) -> int:
         cursor = self._execute(
-            "UPDATE ui_reviews SET status = 'error', phase = 'error', error = 'interrompido', "
+            "UPDATE ui_reviews SET status = 'error', phase = 'error', error = 'O servidor da interface reiniciou no meio do review. Rode de novo.', "
             "finished_at = ? WHERE status IN (?, ?)",
             (to_iso(utc_now()), *ACTIVE_STATUSES),
         )

@@ -38,6 +38,11 @@ const state = {
 };
 
 const $ = (id) => document.getElementById(id);
+const SEVERITY_MASCOTS = { BLOQUEIA: "angry", AJUSTA: "pensive", "PRE-EXISTENTE": "disguised" };
+
+function mascot(name, extraClass = "") {
+  return h("img", { class: `mascot ${extraClass}`.trim(), src: `/static/icons/${name}.png`, alt: "", "aria-hidden": "true" });
+}
 
 function h(tag, attrs = {}, ...children) {
   const node = document.createElement(tag);
@@ -69,7 +74,7 @@ async function api(method, path, body) {
 let toastTimer;
 function toast(message, kind = "info") {
   const node = $("toast");
-  node.textContent = message;
+  node.replaceChildren(kind === "error" ? mascot("stressed-face") : mascot("happy-face"), message);
   node.dataset.kind = kind;
   node.hidden = false;
   clearTimeout(toastTimer);
@@ -285,7 +290,7 @@ function renderRun() {
   renderProgress();
   const errorNode = $("run-error");
   errorNode.hidden = review.status !== "error";
-  errorNode.textContent = review.error || "";
+  errorNode.replaceChildren(mascot("shocked"), h("span", {}, review.error || "O review falhou sem mensagem."));
 
   for (const tab of document.querySelectorAll(".tab")) {
     tab.setAttribute("aria-selected", String(tab.dataset.view === state.view));
@@ -308,7 +313,7 @@ function renderProgress() {
   }
   const activeIndex = Math.max(0, PHASES.findIndex((phase) => phase.key === review.phase));
   const elapsed = h("span", { class: "elapsed" }, duration(elapsedSince(review.created_at)));
-  node.replaceChildren(...PHASES.map((phase, index) => h("span", {
+  node.replaceChildren(mascot("spiral", "spinning"), ...PHASES.map((phase, index) => h("span", {
     class: `step${index < activeIndex ? " is-done" : ""}${index === activeIndex ? " is-active" : ""}`,
   }, phase.label)), elapsed);
   node.hidden = false;
@@ -351,7 +356,8 @@ function renderFindings() {
   const list = $("findings");
   const findings = visibleFindings();
   if (!findings.length) {
-    list.replaceChildren(h("li", { class: "findings-empty" }, emptyMessage()));
+    const cleanRun = state.review.status === "done" && !state.review.findings.length;
+    list.replaceChildren(h("li", { class: "findings-empty" }, cleanRun ? mascot("happy") : null, emptyMessage()));
     return;
   }
   list.replaceChildren(...findings.map(renderFinding));
@@ -389,8 +395,8 @@ function renderFinding(finding) {
   const actions = [];
   if (finding.status === "pending") {
     actions.push(
-      h("button", { type: "button", class: "button button-small button-danger", onclick: () => setStatus(finding, "discarded", textarea) }, "Descartar"),
-      h("button", { type: "button", class: "button button-small", onclick: () => setStatus(finding, "approved", textarea) }, "Aprovar"),
+      h("button", { type: "button", class: "button button-small button-danger", onclick: () => setStatus(finding, "discarded", textarea) }, mascot("lying-face"), "Descartar"),
+      h("button", { type: "button", class: "button button-small", onclick: () => setStatus(finding, "approved", textarea) }, mascot("happy-face"), "Aprovar"),
     );
   } else if (finding.status === "approved" || finding.status === "publishing") {
     actions.push(
@@ -400,7 +406,7 @@ function renderFinding(finding) {
         class: "button button-small button-primary",
         disabled: finding.status === "publishing",
         onclick: () => openPublish(finding, textarea),
-      }, finding.status === "publishing" ? "Publicando" : "Publicar no PR"),
+      }, mascot("cowboy-face"), finding.status === "publishing" ? "Publicando" : "Publicar no PR"),
     );
   } else if (finding.status === "discarded") {
     actions.push(h("button", { type: "button", class: "button button-small button-ghost", onclick: () => setStatus(finding, "pending", textarea) }, "Reabrir"));
@@ -410,7 +416,9 @@ function renderFinding(finding) {
   const diffUrl = safeGithubUrl(finding.diff_url);
   return h("li", { class: "finding", "data-status": finding.status },
     h("div", { class: "finding-head" },
-      h("span", { class: "severity", "data-severity": finding.severity || "" }, SEVERITY_LABELS[finding.severity] || "Sem severidade"),
+      h("span", { class: "severity", "data-severity": finding.severity || "" },
+        SEVERITY_MASCOTS[finding.severity] ? mascot(`${SEVERITY_MASCOTS[finding.severity]}-face`) : null,
+        SEVERITY_LABELS[finding.severity] || "Sem severidade"),
       h("span", { class: "finding-title" }, finding.title || (finding.kind === "general" ? "Apontamento geral" : "Finding")),
       finding.source ? h("span", { class: "finding-source" }, SOURCE_LABELS[finding.source] || finding.source) : null),
     h("div", { class: "finding-location" },
