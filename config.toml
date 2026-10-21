@@ -6,7 +6,7 @@ allowlist = ["parizpaulo", "SandroGreenn", "NathanDamaceno", "WenerSantos3", "gu
 [limits]
 cooldown_minutes = 30
 daily_reviews = 10
-max_diff_lines = 1500
+max_diff_lines = 5000
 max_budget_usd = 5.0
 claude_timeout_minutes = 25
 
@@ -22,6 +22,9 @@ globs = [
   "*/__snapshots__/*", ".eng-docs/*",
   "*.svg", "*.png", "*.jpg", "*.jpeg", "*.gif", "*.webp", "*.ico",
   "*.woff", "*.woff2", "*.ttf", "*.eot", "*.pdf", "*.zip",
+  "*Test.php", "tests/*", "*/tests/*", "Tests/*", "*/Tests/*",
+  "*.spec.*", "*.test.*", "*.cy.*", "test/*", "*/test/*",
+  "__tests__/*", "*/__tests__/*", "*/__mocks__/*", "e2e/*", "*/e2e/*",
 ]
 
 [[repos]]

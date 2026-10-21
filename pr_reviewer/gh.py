@@ -55,6 +55,14 @@ def list_pull_files(repo: str, number: int) -> list[dict]:
     return api_paginated(f"repos/{repo}/pulls/{number}/files", {"per_page": 100})
 
 
+def list_review_comments(repo: str, number: int) -> list[dict]:
+    return api_paginated(f"repos/{repo}/pulls/{number}/comments", {"per_page": 100})
+
+
+def list_reviews(repo: str, number: int) -> list[dict]:
+    return api_paginated(f"repos/{repo}/pulls/{number}/reviews", {"per_page": 100})
+
+
 def add_reaction(repo: str, comment_id: int, content: str) -> int:
     reaction = api(
         f"repos/{repo}/issues/comments/{comment_id}/reactions", "POST", {"content": content}

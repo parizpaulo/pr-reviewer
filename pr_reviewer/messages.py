@@ -9,6 +9,10 @@ def already_reviewed(head_sha: str) -> str:
     return f"Já revisado nesse commit (`{head_sha[:7]}`). Sobe um commit novo pra pedir outro."
 
 
+def nothing_new(previous_sha: str) -> str:
+    return f"Nada novo de código de produção desde o último review (`{previous_sha[:7]}`)."
+
+
 def cooldown(available_at: str) -> str:
     return f"Esse PR foi revisado há pouco. Próximo review liberado às {available_at}."
 

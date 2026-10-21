@@ -6,10 +6,10 @@ from contextlib import contextmanager
 from pathlib import Path
 
 from . import gh, messages
-from .claude_runner import ClaudeError, build_prompt, run_review
+from .claude_runner import ClaudeError, Rereview, build_prompt, run_review
 from .config import Config, RepoConfig
 from .diff import parse_pull_files
-from .review import body_only_payload, build_review
+from .review import body_only_payload, build_review, shorten
 from .rules import (REACTION_FAILURE, REACTION_SUCCESS, Rejection, check_before_review,
                     is_ignored)
 from .state import Job, State, to_iso, utc_now
@@ -87,11 +87,20 @@ class Worker:
 
         ignored = [item["filename"] for item in files
                    if is_ignored(item["filename"], self.config.ignore_globs)]
-        prompt = build_prompt(job.pr, head_sha, pull["base"]["ref"], ignored)
+        previous_sha = None if self.force else self.state.last_reviewed_sha(job.repo, job.pr)
 
         with checkout(repo_config, self.config.data_dir, job.pr, head_sha, pull["base"]["ref"]) as cwd:
+            rereview = self._rereview(repo_config, files, previous_sha, head_sha)
+            if rereview and not rereview.changed_files:
+                log.info("%s#%s: nada novo desde %s", job.repo, job.pr, previous_sha[:7])
+                return Rejection("nothing_new", messages.nothing_new(previous_sha), REACTION_SUCCESS)
+            previous_comments = self._previous_comments(job) if rereview else []
+            prompt = build_prompt(job.pr, head_sha, pull["base"]["ref"], ignored,
+                                  rereview, previous_comments)
+            record["rereview_from"] = rereview.previous_sha if rereview else None
             self.state.mark_claude_invoked(job.id)
-            log.info("%s#%s: rodando claude em %s", job.repo, job.pr, head_sha[:7])
+            log.info("%s#%s: rodando claude em %s (%s)", job.repo, job.pr, head_sha[:7],
+                     f"re-review desde {previous_sha[:7]}" if rereview else "review completo")
             result = run_review(self.config, cwd, prompt)
 
         report_path = self._save_report(repo_config, job, head_sha, result.output)
@@ -110,6 +119,42 @@ class Worker:
                                      plan.inline + plan.moved_to_body, result.duration_s,
                                      result.cost_usd)
         return None
+
+    def _rereview(self, repo_config: RepoConfig, files: list[dict], previous_sha: str | None,
+                  head_sha: str) -> Rereview | None:
+        if previous_sha is None:
+            return None
+        if not _is_ancestor(repo_config.local_path, previous_sha, head_sha):
+            log.info("%s: %s não é ancestral de %s (rebase/force push), review completo",
+                     repo_config.name, previous_sha[:7], head_sha[:7])
+            return None
+        pull_files = {item["filename"] for item in files}
+        changed = [
+            path for path in _changed_files(repo_config.local_path, previous_sha, head_sha)
+            if path in pull_files and not is_ignored(path, self.config.ignore_globs)
+        ]
+        return Rereview(previous_sha, changed)
+
+    def _previous_comments(self, job: Job) -> list[str]:
+        user = self.config.github_user.lower()
+        try:
+            comments = gh.list_review_comments(job.repo, job.pr)
+            reviews = gh.list_reviews(job.repo, job.pr)
+        except gh.GhError as error:
+            log.warning("%s#%s: falha ao ler comentários anteriores: %s", job.repo, job.pr, error)
+            return []
+        items = [
+            f"{comment['path']}:{comment.get('line') or comment.get('original_line')} — "
+            f"{shorten(comment['body'], 200)}"
+            for comment in comments
+            if comment["user"]["login"].lower() == user and not comment.get("in_reply_to_id")
+        ]
+        for review in reviews:
+            if review["user"]["login"].lower() != user:
+                continue
+            items += [shorten(line[2:], 200) for line in (review.get("body") or "").splitlines()
+                      if line.startswith("- ")]
+        return items
 
     def _post_review(self, job: Job, plan) -> int | None:
         if self.dry_run:
@@ -182,6 +227,24 @@ def _git(repo_path: Path, *args: str) -> None:
                             capture_output=True, text=True, timeout=300)
     if result.returncode != 0:
         raise JobFailed(f"git {args[0]} falhou: {result.stderr.strip()[-200:]}")
+
+
+def _is_ancestor(repo_path: Path, ancestor: str, descendant: str) -> bool:
+    result = subprocess.run(
+        ["git", "-C", str(repo_path), "merge-base", "--is-ancestor", ancestor, descendant],
+        capture_output=True, text=True, timeout=60,
+    )
+    return result.returncode == 0
+
+
+def _changed_files(repo_path: Path, start: str, end: str) -> list[str]:
+    result = subprocess.run(
+        ["git", "-C", str(repo_path), "diff", "--name-only", "--no-renames", start, end],
+        capture_output=True, text=True, timeout=60,
+    )
+    if result.returncode != 0:
+        raise JobFailed(f"git diff falhou: {result.stderr.strip()[-200:]}")
+    return result.stdout.split()
 
 
 @contextmanager

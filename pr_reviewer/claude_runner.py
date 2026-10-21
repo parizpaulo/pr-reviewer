@@ -6,7 +6,8 @@ from pathlib import Path
 
 from .config import PROJECT_ROOT, Config
 
-PROMPT_PATH = PROJECT_ROOT / "prompts" / "review.md"
+PROMPTS_DIR = PROJECT_ROOT / "prompts"
+PROMPT_PATH = PROMPTS_DIR / "review.md"
 SCHEMA_PATH = PROJECT_ROOT / "schema" / "review.json"
 
 READ_ONLY_TOOLS = [
@@ -24,6 +25,12 @@ class ClaudeError(RuntimeError):
 
 
 @dataclass(frozen=True)
+class Rereview:
+    previous_sha: str
+    changed_files: list[str]
+
+
+@dataclass(frozen=True)
 class ClaudeResult:
     output: dict
     cost_usd: float | None
@@ -31,14 +38,32 @@ class ClaudeResult:
     raw: dict
 
 
-def build_prompt(pr: int, head_sha: str, base_ref: str, ignored_files: list[str]) -> str:
-    ignored = "\n".join(f"- {path}" for path in ignored_files) or "(nenhum)"
+def _bullets(items: list[str]) -> str:
+    return "\n".join(f"- {item}" for item in items) or "(nenhum)"
+
+
+def build_prompt(pr: int, head_sha: str, base_ref: str, ignored_files: list[str],
+                 rereview: Rereview | None = None, previous_comments: list[str] = ()) -> str:
+    if rereview:
+        scope = (
+            (PROMPTS_DIR / "scope_rereview.md").read_text()
+            .replace("{previous_sha}", rereview.previous_sha)
+            .replace("{changed_files}", _bullets(rereview.changed_files))
+        )
+    else:
+        scope = (PROMPTS_DIR / "scope_full.md").read_text()
+    previous = ""
+    if previous_comments:
+        previous = (PROMPTS_DIR / "previous_comments.md").read_text().replace(
+            "{previous_comments}", _bullets(list(previous_comments)))
     return (
         PROMPT_PATH.read_text()
+        .replace("{scope_section}", scope)
+        .replace("{previous_section}", previous)
+        .replace("{ignored_files}", _bullets(ignored_files))
         .replace("{pr_number}", str(pr))
         .replace("{head_sha}", head_sha)
         .replace("{base_ref}", base_ref)
-        .replace("{ignored_files}", ignored)
     )
 
 

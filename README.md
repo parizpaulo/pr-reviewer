@@ -34,23 +34,84 @@ journalctl --user -u pr-reviewer -f
 loginctl enable-linger "$USER"            # opcional: roda sem sessão aberta
 ```
 
-## Regras de limitação
+## Regras
+
+### Gatilho
+
+| Regra | Comportamento | Configuração |
+|---|---|---|
+| Allowlist | comando de quem não está na lista é ignorado em silêncio | `allowlist` |
+| Texto exato | só o comando sozinho dispara (espaços e maiúsculas ignorados); menção no meio de texto não dispara | `trigger` |
+| Só conversa do PR | comentário em issue ou em linha de review não dispara | — |
+| Comentário processado uma vez | cada comentário dispara no máximo um job; editar o comentário não redispara | — |
+| Histórico ignorado | no primeiro poll de cada repo o cursor começa em "agora" | `reset-cursor [repo]` |
+| Máquina desligada | comandos feitos com o daemon parado são pegos no próximo poll | `poll_interval_seconds` |
+
+### Limites
+
+| Regra | Comportamento | Configuração |
+|---|---|---|
+| 1 review por SHA | mesmo head SHA já revisado: responde "Já revisado nesse commit" sem chamar o Claude | — |
+| Cooldown por PR | novo review só depois do intervalo, mesmo com commit novo | `limits.cooldown_minutes` |
+| Limite diário | execuções do Claude por dia, falhas incluídas | `limits.daily_reviews` |
+| 1 por vez | fila em SQLite; segundo comando no mesmo PR com job ativo é descartado | — |
+| Diff grande | acima do limite (sem contar arquivos ignorados): avisa e não roda | `limits.max_diff_lines` |
+| Custo por review | teto de gasto e timeout de cada execução do Claude | `limits.max_budget_usd`, `limits.claude_timeout_minutes` |
+| PR fechado | responde "PR fechado" e não roda | — |
+| Restart | job interrompido vira erro com aviso no PR; não roda de novo sozinho | — |
+
+### Escopo do review
+
+| Regra | Comportamento | Configuração |
+|---|---|---|
+| Skills | `greenn-review` e depois `code-review-techfin`, consolidadas num relatório só | `prompts/` |
+| Contraditório | achado da `code-review-techfin` passa pela mesma barra de evidência e contraditório da `greenn-review` | `prompts/review.md` |
+| Arquivos ignorados | testes de back e front, lockfiles, gerados, minificados e assets ficam fora do review e da contagem; o Claude ainda lê os testes para avaliar cobertura | `ignore.globs` (`fnmatch`, `*` casa `/`) |
+| Fora do PR | `nit`, tamanho do PR e pedido de split ficam só no relatório local | `prompts/review.md` |
+| Sem subagents | passadas e contraditório rodam no contexto principal | `prompts/review.md` |
+| Modelo | modelo e effort do Claude | `claude.model`, `claude.effort` |
+
+### Re-review
+
+| Regra | Comportamento | Configuração |
+|---|---|---|
+| Incremental | foco em `<sha do último review>..<head>`, só nos arquivos de produção do PR que mudaram nesse intervalo; o resto do PR é contexto | `prompts/scope_rereview.md` |
+| Sem repetição | comentários já postados pela `github_user` no PR (inline e corpo) entram no prompt como "não repita" | `prompts/previous_comments.md` |
+| Só BLOQUEIA | aplica o modificador de re-review do `severidade.md` | `prompts/scope_rereview.md` |
+| Nada novo | nenhum arquivo de produção mudou: responde "Nada novo de código de produção desde o último review" sem chamar o Claude | — |
+| Merge da base | arquivos que vieram de merge de `staging`/`production` na branch ficam fora | — |
+| Rebase ou force push | SHA anterior não é ancestral do head: volta para review completo | — |
+| `enqueue --force` | sempre faz review completo, ignorando SHA e cooldown | — |
+
+### Comentários publicados
 
 | Regra | Comportamento |
 |---|---|
-| Allowlist | comando de quem não está na lista é ignorado em silêncio |
-| Texto exato | só o comando sozinho (espaços e maiúsculas ignorados); menção no meio de texto não dispara |
-| Só conversa do PR | comentário em linha de review não dispara |
-| 1 review por SHA | mesmo head SHA: responde "Já revisado nesse commit" |
-| Cooldown por PR | `limits.cooldown_minutes` depois do último review, mesmo com commit novo |
-| Limite diário | `limits.daily_reviews` execuções do Claude por dia (falhas contam) |
-| 1 por vez | fila em SQLite; segundo comando no mesmo PR enquanto há job ativo é descartado |
-| Diff grande | acima de `limits.max_diff_lines` (sem contar arquivos ignorados): avisa e não roda |
-| Arquivos ignorados | `ignore.globs` (`fnmatch`, `*` casa `/`): fora do review e da contagem |
-| Custo | `limits.max_budget_usd` por review, `limits.claude_timeout_minutes` de timeout |
-| Restart | job interrompido vira erro com aviso no PR; não roda de novo sozinho |
+| Um review só | um `POST .../pulls/{n}/reviews` com `event=COMMENT`; nunca aprova nem reprova |
+| Inline | um comentário por achado, na linha do lado novo do diff (`start_line` para trechos) |
+| Estilo | no máximo 2 frases curtas (~200 caracteres), tom de colega, sem intro, elogio ou etiqueta de severidade |
+| Suggestion | bloco ```` ```suggestion ```` só quando a correção é exata; range inválido remove o bloco |
+| Linha fora do diff | o comentário vai para o corpo do review como `` `path:line` — texto `` |
+| Arquivo ignorado | comentário descartado |
+| Texto longo | cortado na última frase antes de 400 caracteres |
+| Sem achados | review só com "Tudo certo por aqui 👍" |
+| Inline recusado (422) | reenvia tudo no corpo, sem inline |
 
-Edição de comentário não redispara: para pedir de novo, comente de novo.
+### Reações e respostas
+
+| Situação | Reação | Resposta no PR |
+|---|---|---|
+| Review começou | 👀 | — |
+| Review postado | 🚀 | o próprio review |
+| Já revisado nesse commit | 🚀 | "Já revisado nesse commit" |
+| Nada novo desde o último review | 🚀 | "Nada novo de código de produção desde o último review" |
+| Cooldown | 😕 | "Próximo review liberado às HH:MM" |
+| Limite diário | 😕 | "Limite diário de reviews atingido" |
+| Diff grande | 😕 | "Diff com N linhas (limite X)" |
+| PR fechado | 😕 | "PR fechado, não vou revisar" |
+| Erro | 😕 | "Não consegui terminar o review: <motivo>" |
+| Interrompido por restart | 😕 | "O review foi interrompido no meio" |
+| Fora da allowlist ou texto diferente | — | — |
 
 ## Arquivos em `data/`
 
@@ -61,4 +122,4 @@ Edição de comentário não redispara: para pedir de novo, comente de novo.
 
 ## Claude headless
 
-`claude -p` roda dentro do worktree com `--json-schema schema/review.json`, `--settings '{"disableAllHooks": true}'` e `--strict-mcp-config` (sem hooks, plugins de contexto ou MCPs), ferramentas só de leitura e sem subagents. O prompt fica em `prompts/review.md`.
+`claude -p` roda dentro do worktree com `--json-schema schema/review.json`, `--settings '{"disableAllHooks": true}'` e `--strict-mcp-config` (sem hooks, plugins de contexto ou MCPs), ferramentas só de leitura e sem subagents. O prompt fica em `prompts/review.md`, com o escopo em `prompts/scope_full.md` ou `prompts/scope_rereview.md`.

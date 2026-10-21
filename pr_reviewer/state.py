@@ -186,6 +186,14 @@ class State:
         ).fetchone()
         return row is not None
 
+    def last_reviewed_sha(self, repo: str, pr: int) -> str | None:
+        row = self._execute(
+            "SELECT head_sha FROM reviews WHERE repo = ? AND pr = ? "
+            "ORDER BY finished_at DESC LIMIT 1",
+            (repo, pr),
+        ).fetchone()
+        return row["head_sha"] if row else None
+
     def last_review_at(self, repo: str, pr: int) -> datetime | None:
         row = self._execute(
             "SELECT MAX(finished_at) AS last FROM reviews WHERE repo = ? AND pr = ?", (repo, pr)

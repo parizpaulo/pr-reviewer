@@ -83,6 +83,49 @@ class WorkerTest(unittest.TestCase):
         self.assertEqual(self.state.summary()["jobs"], {"error": 1})
         self.assertFalse(self.state.has_review("org/repo", 10, "abc1234567"))
 
+    def rereview_setup(self, changed, is_ancestor=True):
+        self.state.record_review("org/repo", 10, "old1234567", 1, 1, 1.0, None)
+        self.state._execute("UPDATE reviews SET finished_at = '2026-01-01T00:00:00Z'")
+        mock.patch.object(worker_module, "_is_ancestor", return_value=is_ancestor).start()
+        mock.patch.object(worker_module, "_changed_files", return_value=changed).start()
+        self.gh.list_review_comments.return_value = [
+            {"path": "src/a.php", "line": 2, "body": "Faltou guard.", "user": {"login": "parizpaulo"}},
+            {"path": "src/a.php", "line": 3, "body": "Resposta do dev.", "user": {"login": "dev1"}},
+        ]
+        self.gh.list_reviews.return_value = [
+            {"body": "Review automático.\n- Faltou teste de regressão.", "user": {"login": "parizpaulo"}},
+        ]
+
+    def prompt_sent(self):
+        return self.run_review.call_args.args[2]
+
+    def test_rereview_focuses_on_new_commits_and_lists_previous_comments(self):
+        self.rereview_setup(["src/a.php", "tests/ATest.php", "outside.php"])
+        self.process()
+        prompt = self.prompt_sent()
+        self.assertIn("/greenn-review old1234567..abc1234567", prompt)
+        self.assertIn("- src/a.php\n", prompt)
+        self.assertNotIn("- outside.php", prompt)
+        self.assertIn("src/a.php:2 — Faltou guard.", prompt)
+        self.assertIn("- Faltou teste de regressão.", prompt)
+        self.assertNotIn("Resposta do dev.", prompt)
+        self.assertNotIn("{", prompt.split("```suggestion")[0])
+
+    def test_rereview_without_production_changes_skips_claude(self):
+        self.rereview_setup(["tests/ATest.php"])
+        self.process()
+        self.run_review.assert_not_called()
+        self.assertIn("Nada novo", self.gh.post_issue_comment.call_args.args[2])
+        self.assertEqual(self.reactions(), ["eyes", "rocket"])
+        self.assertEqual(self.state.count_claude_runs_since(worker_module.utc_now().replace(year=2000)), 0)
+
+    def test_rewritten_history_falls_back_to_full_review(self):
+        self.rereview_setup(["src/a.php"], is_ancestor=False)
+        self.process()
+        prompt = self.prompt_sent()
+        self.assertIn("/greenn-review 10`", prompt)
+        self.assertNotIn("Já apontado", prompt)
+
     def test_manual_job_does_not_touch_reactions(self):
         self.process(comment_id=0)
         self.gh.add_reaction.assert_not_called()

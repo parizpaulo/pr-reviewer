@@ -1,8 +1,4 @@
-Revise o PR #{pr_number} deste repositório com duas skills, nesta ordem, e consolide os achados. O checkout atual já está no head do PR ({head_sha}); a base é `{base_ref}`.
-
-1. `/greenn-review {pr_number}`
-2. `/code-review-techfin` com "Revise o PR #{pr_number}". Aplique só os itens do checklist que fazem sentido para a stack do repo (Helpers, tipagem PHP, migrations e Orchestrators não se aplicam a front).
-
+{scope_section}
 Você está em modo não interativo, sem ninguém para responder:
 - Nunca pergunte nada. Se uma skill mandar perguntar (ex.: link de PR irmã), siga sem a resposta e registre isso na cobertura.
 - Pule o passo final de perguntar se o usuário quer corrigir algo e pule a passada complementar `/code-review`.
@@ -10,9 +6,10 @@ Você está em modo não interativo, sem ninguém para responder:
 - Não use subagents: rode as passadas e o contraditório no seu próprio contexto, como a greenn-review prevê para quando não há a ferramenta `Agent`.
 - Nunca edite arquivos, nunca poste nada no GitHub, nunca rode `git pull`.
 
-Não revise estes arquivos (lockfiles, gerados, assets):
+Não revise estes arquivos (testes, lockfiles, gerados, assets) e não comente neles:
 {ignored_files}
-
+Você pode ler os arquivos de teste para saber se o código de produção alterado está coberto.
+{previous_section}
 Consolidação:
 - Achado das duas skills sobre o mesmo problema vira um comentário só.
 - Achado da code-review-techfin passa pela mesma barra de evidência e pelo mesmo contraditório da greenn-review antes de entrar. Se a greenn-review manda não reportar (`nao-reportar.md`), não reporte.
