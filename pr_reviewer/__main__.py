@@ -8,6 +8,7 @@ import threading
 from pathlib import Path
 
 from . import gh
+from . import digest, feedback
 from .config import DEFAULT_CONFIG_PATH, load_config
 from .poller import poll_once
 from .state import State, to_iso, utc_now
@@ -19,6 +20,7 @@ from .worker import MANUAL_COMMENT_ID, Worker
 log = logging.getLogger("pr_reviewer")
 
 WORKER_IDLE_SECONDS = 5
+FEEDBACK_INTERVAL_SECONDS = 30 * 60
 LOCKED_COMMANDS = {"run", "once", "enqueue"}
 
 
@@ -40,6 +42,20 @@ def run_daemon(config, state: State) -> None:
 
     worker = Worker(config, state)
     worker.notify_interrupted(state.fail_interrupted_jobs())
+    state.set_status("started_at", to_iso(utc_now()))
+    state.set_status("running_job", None)
+
+    ui_store = UiStore(config.data_dir / "state.db")
+
+    def feedback_loop() -> None:
+        while not stop.wait(60):
+            try:
+                feedback.collect(config, state.query, state.execute)
+                state.set_status("last_feedback_at", to_iso(utc_now()))
+                digest.generate_if_due(ui_store, config)
+            except Exception:
+                log.exception("falha inesperada na coleta de feedback ou no resumo")
+            stop.wait(FEEDBACK_INTERVAL_SECONDS - 60)
 
     def poll_loop() -> None:
         while not stop.is_set():
@@ -50,6 +66,7 @@ def run_daemon(config, state: State) -> None:
             stop.wait(config.poll_interval_seconds)
 
     threading.Thread(target=poll_loop, name="poller", daemon=True).start()
+    threading.Thread(target=feedback_loop, name="feedback", daemon=True).start()
     log.info("pr-reviewer rodando: %d repos, poll a cada %ss",
              len(config.repos), config.poll_interval_seconds)
 

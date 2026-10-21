@@ -33,6 +33,40 @@ CREATE TABLE IF NOT EXISTS jobs (
     finished_at TEXT
 );
 CREATE INDEX IF NOT EXISTS jobs_status ON jobs (status, id);
+CREATE TABLE IF NOT EXISTS daemon_status (
+    key TEXT PRIMARY KEY,
+    value TEXT,
+    updated_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS digests (
+    week TEXT PRIMARY KEY,
+    period_start TEXT NOT NULL,
+    period_end TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    markdown TEXT NOT NULL,
+    summary TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS posted_comments (
+    comment_id INTEGER PRIMARY KEY,
+    kind TEXT NOT NULL,
+    source TEXT NOT NULL,
+    repo TEXT NOT NULL,
+    pr INTEGER NOT NULL,
+    path TEXT,
+    line INTEGER,
+    head_sha TEXT,
+    severity TEXT,
+    skill TEXT,
+    model TEXT,
+    posted_at TEXT NOT NULL,
+    up INTEGER NOT NULL DEFAULT 0,
+    down INTEGER NOT NULL DEFAULT 0,
+    resolved INTEGER NOT NULL DEFAULT 0,
+    code_changed INTEGER NOT NULL DEFAULT 0,
+    checked_at TEXT,
+    final INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS posted_comments_open ON posted_comments (final, repo, pr);
 CREATE TABLE IF NOT EXISTS reviews (
     repo TEXT NOT NULL,
     pr INTEGER NOT NULL,
@@ -42,6 +76,15 @@ CREATE TABLE IF NOT EXISTS reviews (
     duration_s REAL NOT NULL,
     cost_usd REAL,
     finished_at TEXT NOT NULL,
+    title TEXT,
+    author TEXT,
+    requester TEXT,
+    model TEXT,
+    effort TEXT,
+    input_tokens INTEGER,
+    output_tokens INTEGER,
+    cache_read_tokens INTEGER,
+    cache_write_tokens INTEGER,
     PRIMARY KEY (repo, pr, head_sha)
 );
 """
@@ -106,6 +149,27 @@ class State:
     def _execute(self, sql: str, params: tuple = ()) -> sqlite3.Cursor:
         with self._lock:
             return self._conn.execute(sql, params)
+
+    def query(self, sql: str, params: tuple = ()) -> list[dict]:
+        return [dict(row) for row in self._execute(sql, params).fetchall()]
+
+    def execute(self, sql: str, params: tuple = ()) -> None:
+        self._execute(sql, params)
+
+    def set_status(self, key: str, value: str | None) -> None:
+        self._execute(
+            "INSERT INTO daemon_status (key, value, updated_at) VALUES (?, ?, ?) "
+            "ON CONFLICT (key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at",
+            (key, value, to_iso(utc_now())),
+        )
+
+    def get_status(self) -> dict[str, dict]:
+        rows = self._execute("SELECT key, value, updated_at FROM daemon_status").fetchall()
+        return {row["key"]: {"value": row["value"], "updated_at": row["updated_at"]} for row in rows}
+
+    def is_paused(self) -> bool:
+        row = self._execute("SELECT value FROM daemon_status WHERE key = 'paused'").fetchone()
+        return bool(row and row["value"] == "1")
 
     def get_cursor(self, repo: str) -> str | None:
         row = self._execute("SELECT since FROM cursors WHERE repo = ?", (repo,)).fetchone()

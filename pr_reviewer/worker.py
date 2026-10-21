@@ -5,7 +5,7 @@ import time
 from contextlib import contextmanager
 from pathlib import Path
 
-from . import gh, messages
+from . import feedback, gh, messages
 from .claude_runner import ClaudeError, ClaudeResult, Rereview, build_prompt, run_review
 from .config import Config, RepoConfig
 from .diff import parse_pull_files
@@ -35,10 +35,17 @@ class Worker:
         self.runs_log = config.data_dir / "runs.jsonl"
 
     def run_next(self) -> bool:
+        if self.state.is_paused():
+            return False
         job = self.state.claim_next_job()
         if job is None:
             return False
-        self.process(job)
+        self.state.set_status("running_job", json.dumps({"id": job.id, "repo": job.repo, "pr": job.pr,
+                                                         "started_at": to_iso(utc_now())}))
+        try:
+            self.process(job)
+        finally:
+            self.state.set_status("running_job", None)
         return True
 
     def process(self, job: Job) -> None:
@@ -130,8 +137,10 @@ class Worker:
             report=str(report_path),
         )
 
-        review_id = self._post_review(job, plan)
+        review_id, inline_posted = self._post_review(job, plan)
         record["review_id"] = review_id
+        if review_id and inline_posted and plan.inline_meta:
+            self._track_comments(job, review_id, head_sha, plan, record.get("model"))
         if not self.dry_run:
             tokens = None if record.get("cached") else result.tokens
             self.state.record_review(
@@ -215,20 +224,37 @@ class Worker:
                       if line.startswith("- ")]
         return items
 
-    def _post_review(self, job: Job, plan) -> int | None:
+    def _track_comments(self, job: Job, review_id: int, head_sha: str, plan, model: str | None) -> None:
+        try:
+            posted = gh.list_comments_of_review(job.repo, job.pr, review_id)
+        except gh.GhError as error:
+            log.warning("%s#%s: não consegui ler os comentários do review: %s", job.repo, job.pr, error)
+            return
+        pending = list(plan.inline_meta)
+        for comment in posted:
+            line = comment.get("line") or comment.get("original_line")
+            meta = next((item for item in pending
+                         if item["path"] == comment.get("path") and item["line"] == line), None)
+            if meta:
+                pending.remove(meta)
+            feedback.record(self.state.execute, comment["id"], "review", "auto", job.repo, job.pr, head_sha,
+                            comment.get("path"), line, (meta or {}).get("severity"),
+                            (meta or {}).get("skill"), model)
+
+    def _post_review(self, job: Job, plan) -> tuple[int | None, bool]:
         if self.dry_run:
             path = self.config.data_dir / "dry-run" / f"{job.repo.replace('/', '-')}-{job.pr}.json"
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text(json.dumps(plan.payload, ensure_ascii=False, indent=2))
             log.info("[dry-run] payload salvo em %s", path)
-            return None
+            return None, False
         try:
-            return gh.post_review(job.repo, job.pr, plan.payload)
+            return gh.post_review(job.repo, job.pr, plan.payload), True
         except gh.GhError as error:
             if "HTTP 422" not in error.stderr:
                 raise
             log.warning("%s#%s: review inline recusado (422), postando só no corpo", job.repo, job.pr)
-            return gh.post_review(job.repo, job.pr, body_only_payload(plan))
+            return gh.post_review(job.repo, job.pr, body_only_payload(plan)), False
 
     def _save_report(self, repo_config: RepoConfig, job: Job, head_sha: str, output: dict) -> Path:
         path = self.config.data_dir / "reports" / f"{repo_config.slug}-{job.pr}-{head_sha[:7]}-job{job.id}.md"

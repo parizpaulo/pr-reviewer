@@ -99,9 +99,14 @@ def poll_repo(repo: str, config: Config, state: State, dry_run: bool = False) ->
 
 def poll_once(config: Config, state: State, dry_run: bool = False) -> list[int]:
     enqueued = []
+    errors = []
     for repo in config.repos:
         try:
             enqueued += poll_repo(repo.name, config, state, dry_run)
         except gh.GhError as error:
             log.error("%s: falha no poll: %s", repo.name, error)
+            errors.append(f"{repo.name}: {error.stderr.strip()[:160]}")
+    if not dry_run:
+        state.set_status("last_poll_at", to_iso(utc_now()))
+        state.set_status("last_poll_error", "\n".join(errors) or None)
     return enqueued

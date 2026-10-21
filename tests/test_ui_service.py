@@ -66,8 +66,8 @@ class ReviewServiceTest(unittest.TestCase):
         self.gh.GhError = GhError
         self.gh.get_pull.return_value = PULL
         self.gh.list_pull_files.return_value = FILES
-        self.gh.post_review_comment.return_value = {"html_url": "https://gh/inline"}
-        self.gh.create_issue_comment.return_value = {"html_url": "https://gh/general"}
+        self.gh.post_review_comment.return_value = {"id": 901, "html_url": "https://gh/inline"}
+        self.gh.create_issue_comment.return_value = {"id": 902, "html_url": "https://gh/general"}
         mock.patch.object(service_module, "checkout", fake_checkout).start()
         self.addCleanup(mock.patch.stopall)
         self.runner = mock.Mock(return_value=ClaudeResult(OUTPUT, 0.8, 30.0, {}))
@@ -148,6 +148,9 @@ class ReviewServiceTest(unittest.TestCase):
         self.assertEqual(posted["posted_url"], "https://gh/inline")
         self.service.publish(finding["id"])
         self.gh.post_review_comment.assert_called_once()
+        tracked = self.store.query("SELECT * FROM posted_comments")[0]
+        self.assertEqual((tracked["comment_id"], tracked["kind"], tracked["source"], tracked["severity"]),
+                         (901, "review", "ui", "AJUSTA"))
 
     def test_finding_outside_diff_goes_as_general_comment(self):
         review = self.run_review()

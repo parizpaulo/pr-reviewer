@@ -1,5 +1,6 @@
 import * as fx from "./fx.js";
 import { createInsights, formatTokens, tokenBreakdown } from "./insights.js";
+import { createOps } from "./ops.js";
 import { ACCENTS, THEMES, init as initSettings, settings, update as updateSettings } from "./settings.js";
 
 const TOKEN = document.querySelector('meta[name="pr-reviewer-token"]').content;
@@ -704,8 +705,9 @@ function openSettings() {
   renderSettings();
 }
 
-const PAGES = ["review", "history", "usage"];
+const PAGES = ["review", "history", "usage", "quality", "daemon"];
 let insights;
+let ops;
 
 function showPage(page, updateHash = true) {
   for (const name of PAGES) $(`page-${name}`).hidden = name !== page;
@@ -719,6 +721,8 @@ function showPage(page, updateHash = true) {
   if (updateHash) history.replaceState(null, "", page === "review" ? (state.reviewId ? `#review=${state.reviewId}` : "#") : `#${page}`);
   if (page === "history") insights.loadHistoryPage();
   if (page === "usage") insights.loadUsagePage();
+  if (page === "quality") insights.loadQualityPage();
+  if (page === "daemon") ops.loadDaemonPage();
 }
 
 function routeFromHash() {
@@ -729,7 +733,13 @@ function routeFromHash() {
 }
 
 async function init() {
-  insights = createInsights({ api, h, renderSegmented, toast, openReview, money });
+  insights = createInsights({ api, h, renderSegmented, toast, openReview, money, renderMarkdown });
+  ops = createOps({ api, h, toast, money, mascot });
+  ops.start();
+  window.addEventListener("hashchange", routeFromHash);
+  $("toggle-pause").addEventListener("click", () => ops.togglePause());
+  $("refresh-quality").addEventListener("click", (event) => insights.refreshQuality(event.currentTarget));
+  $("generate-digest").addEventListener("click", (event) => insights.generateDigest(event.currentTarget));
   for (const link of document.querySelectorAll(".topnav-link")) {
     link.addEventListener("click", () => showPage(link.dataset.page));
   }

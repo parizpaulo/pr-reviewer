@@ -49,6 +49,9 @@ Cole o link do PR, ajuste modelo, esforço e teto (vêm pré-preenchidos com o t
 | Tokens | cada review guarda entrada, saída, cache lido e cache gravado (somados de todos os modelos usados); o total aparece no cabeçalho do review, com o detalhe ao passar o mouse |
 | Aba Histórico | une os reviews automáticos (`@parizpaulo review`) e os da interface; filtra por período (hoje, 7, 30, 90 dias ou datas) e por origem; mostra quem pediu, modelo, comentários, tokens e custo |
 | Aba Uso | no período escolhido: totais, devs que mais pedem review, projetos mais revisados e gasto por modelo (reviews, tokens e custo médio por review, para calibrar os tiers) |
+| Aba Qualidade | taxa de acerto dos comentários publicados (útil = thread resolvida, 👍 de alguém do time ou código alterado perto da linha; rejeitado = só 👎), por skill, severidade, modelo e origem, mais os descartes da curadoria na interface |
+| Aba Daemon | serviço, último poll, fila, review rodando, erros recentes, limites e gasto do dia, login do `gh`; botão de pausar e retomar; alertas aparecem no topo de todas as abas e na bolinha do menu |
+| Resumo semanal | toda segunda depois das 8h o daemon gera o resumo da semana anterior, manda notificação do sistema e guarda na aba Uso; dá para gerar na hora |
 | Configurações | engrenagem no topo: tema (sistema, claro, escuro), cor principal (presets ou qualquer cor); fica salvo no navegador |
 | Animações | [Motion](https://motion.dev) 11.11.13 vendorizado em `web/vendor/` (MIT, sem CDN); sempre ligadas |
 
@@ -193,6 +196,10 @@ Antes de chamar o Claude, o daemon mede o que vai ser revisado (linhas e arquivo
 | Timeout | estourou `limits.claude_timeout_minutes`: mata o Claude e todos os subprocessos | `claude_runner.py` |
 | Um processo por vez | trava em `data/pr-reviewer.lock`; `run`, `once` e `enqueue` recusam rodar com outro ativo | `__main__.py` |
 | Poll resiliente | comentário malformado ou usuário apagado é pulado sem travar o cursor; timeout do `gh` vira erro tratado | `poller.py`, `gh.py` |
+
+## Sinais de qualidade
+
+A cada 30 min o daemon lê, para cada comentário publicado nos últimos 21 dias em PR aberto: reações (ignorando as suas), se a thread foi resolvida (GraphQL) e se o código a até 3 linhas mudou desde o commit revisado (`git diff` no clone local). PR fechado ou comentário com mais de 21 dias para de ser acompanhado. Os dados ficam em `posted_comments` no `state.db`.
 
 ## Arquivos em `data/`
 

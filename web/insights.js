@@ -44,10 +44,19 @@ function presetRange(preset) {
   return { from: isoDay(start), to: isoDay(end) };
 }
 
-export function createInsights({ api, h, renderSegmented, toast, openReview, money }) {
+const SEVERITY_LABELS = { BLOQUEIA: "Bloqueia", AJUSTA: "Ajusta", "PRE-EXISTENTE": "Pré-existente" };
+const OUTCOMES = {
+  useful: { label: "Útil", tone: "useful" },
+  rejected: { label: "Rejeitado", tone: "rejected" },
+  no_signal: { label: "Sem sinal", tone: "none" },
+};
+const percent = (value) => (value === null || value === undefined ? "—" : `${Math.round(value * 100)}%`);
+
+export function createInsights({ api, h, renderSegmented, toast, openReview, money, renderMarkdown }) {
   const pages = {
     history: { preset: "7", from: null, to: null, source: "all" },
     usage: { preset: "30", from: null, to: null },
+    quality: { preset: "30", from: null, to: null },
   };
 
   function range(page) {
@@ -191,9 +200,146 @@ export function createInsights({ api, h, renderSegmented, toast, openReview, mon
     const detail = (item) => `${item.reviews} reviews em ${item.prs} PRs, ${whole.format(item.tokens)} tokens, ${money(item.cost_usd)}`;
     rankingList("rank-requesters", report.requesters, detail);
     rankingList("rank-repos", report.repos.map((item) => ({ ...item, name: item.name.split("/")[1] || item.name })), detail);
+    loadDigests();
     rankingList("rank-models", report.models, detail,
       (item) => h("span", { class: "chip mono", title: "Custo médio por review" }, `${money(item.cost_usd / item.reviews)} por review`));
   }
 
-  return { loadHistoryPage, loadUsagePage };
+  function qualityTable(title, items) {
+    return h("section", { class: "ranking" },
+      h("h2", {}, title),
+      items.length
+        ? h("table", { class: "mini-table" },
+          h("thead", {}, h("tr", {}, h("th", {}, ""), h("th", { class: "num" }, "Total"),
+            h("th", { class: "num" }, "Úteis"), h("th", { class: "num" }, "Rejeitados"), h("th", { class: "num" }, "Acerto"))),
+          h("tbody", {}, items.map((item) => h("tr", {},
+            h("td", {}, SEVERITY_LABELS[item.name] || item.name),
+            h("td", { class: "num" }, item.posted),
+            h("td", { class: "num" }, item.useful),
+            h("td", { class: "num" }, item.rejected),
+            h("td", { class: "num", title: `${item.no_signal} sem sinal` }, percent(item.precision))))))
+        : h("p", { class: "ranking-empty" }, "Nenhum comentário publicado nesse período."));
+  }
+
+  async function loadQualityPage() {
+    renderPeriod("quality", loadQualityPage);
+    let report;
+    try {
+      report = await api("GET", `/api/quality?${query("quality")}`);
+    } catch (error) {
+      toast(error.message, "error");
+      return;
+    }
+    const { totals, curation } = report;
+    document.getElementById("quality-checked").textContent = report.last_checked_at
+      ? `Sinais lidos em ${dateTime.format(new Date(report.last_checked_at))}` : "Sinais ainda não lidos";
+    document.getElementById("quality-stats").replaceChildren(
+      stat("Taxa de acerto", percent(totals.precision), "Úteis divididos por úteis mais rejeitados"),
+      stat("Publicados", whole.format(totals.posted)),
+      stat("Úteis", whole.format(totals.useful)),
+      stat("Rejeitados", whole.format(totals.rejected)),
+      stat("Sem sinal", whole.format(totals.no_signal), "Ninguém resolveu, reagiu ou mexeu no código ainda"),
+      stat("Descartados na curadoria", curation.generated ? `${curation.discarded}/${curation.generated}` : "—",
+        "Findings da interface que você descartou antes de publicar"),
+    );
+    document.getElementById("quality-groups").replaceChildren(
+      qualityTable("Por skill", report.by_skill),
+      qualityTable("Por severidade", report.by_severity),
+      qualityTable("Por modelo", report.by_model),
+      qualityTable("Por origem", report.by_source),
+    );
+    const body = document.getElementById("quality-rows");
+    if (!report.comments.length) {
+      body.replaceChildren(h("tr", {}, h("td", { colspan: 5, class: "table-empty" }, "Nenhum comentário publicado nesse período.")));
+      return;
+    }
+    body.replaceChildren(...report.comments.map((row) => {
+      const outcome = OUTCOMES[row.outcome];
+      const signals = [
+        row.resolved ? "thread resolvida" : null,
+        row.code_changed ? "código mudou" : null,
+        row.up ? `👍 ${row.up}` : null,
+        row.down ? `👎 ${row.down}` : null,
+      ].filter(Boolean);
+      const prUrl = `https://github.com/${row.repo}/pull/${row.pr}`;
+      return h("tr", {},
+        h("td", {}, h("a", { class: "pr-link mono", href: prUrl, target: "_blank", rel: "noreferrer" }, `${row.repo.split("/")[1]}#${row.pr}`)),
+        h("td", { class: "mono muted" }, row.path ? `${row.path.split("/").pop()}:${row.line ?? "—"}` : "comentário geral"),
+        h("td", {}, SEVERITY_LABELS[row.severity] || "—"),
+        h("td", {}, h("span", { class: "outcome-badge", "data-tone": outcome.tone }, outcome.label)),
+        h("td", { class: "muted" }, signals.join(", ") || "—"));
+    }));
+  }
+
+  async function refreshQuality(button) {
+    button.disabled = true;
+    button.textContent = "Lendo sinais do GitHub";
+    try {
+      const result = await api("POST", "/api/quality/refresh");
+      toast(`${result.checked} comentários verificados`);
+      await loadQualityPage();
+    } catch (error) {
+      toast(error.message, "error");
+    } finally {
+      button.disabled = false;
+      button.textContent = "Atualizar sinais agora";
+    }
+  }
+
+  async function showDigest(week) {
+    try {
+      const item = await api("GET", `/api/digests/${week}`);
+      document.getElementById("digest-view").innerHTML = renderMarkdown(item.markdown);
+      for (const entry of document.querySelectorAll(".digest-item")) {
+        entry.setAttribute("aria-current", String(entry.dataset.week === week));
+      }
+    } catch (error) {
+      toast(error.message, "error");
+    }
+  }
+
+  async function loadDigests() {
+    let items;
+    try {
+      items = await api("GET", "/api/digests");
+    } catch (error) {
+      toast(error.message, "error");
+      return;
+    }
+    const list = document.getElementById("digest-list");
+    if (!items.length) {
+      list.replaceChildren(h("li", { class: "ranking-empty" }, "O primeiro resumo sai na próxima segunda. Para ver agora, gere o da semana passada."));
+      document.getElementById("digest-view").replaceChildren();
+      return;
+    }
+    list.replaceChildren(...items.map((item) => {
+      const summary = JSON.parse(item.summary);
+      const start = new Date(`${item.period_start}T12:00:00`);
+      const end = new Date(`${item.period_end}T12:00:00`);
+      const day = new Intl.DateTimeFormat("pt-BR", { day: "2-digit", month: "2-digit" });
+      return h("li", {}, h("button", {
+        type: "button",
+        class: "digest-item",
+        "data-week": item.week,
+        onclick: () => showDigest(item.week),
+      }, h("span", {}, `${day.format(start)} a ${day.format(end)}`),
+      h("span", { class: "history-sub" }, `${summary.reviews} reviews  ${money(summary.cost_usd)}  acerto ${percent(summary.precision)}`)));
+    }));
+    showDigest(items[0].week);
+  }
+
+  async function generateDigest(button) {
+    button.disabled = true;
+    try {
+      const { week } = await api("POST", "/api/digests/generate");
+      await loadDigests();
+      showDigest(week);
+    } catch (error) {
+      toast(error.message, "error");
+    } finally {
+      button.disabled = false;
+    }
+  }
+
+  return { loadHistoryPage, loadUsagePage, loadQualityPage, refreshQuality, loadDigests, generateDigest };
 }

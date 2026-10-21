@@ -2,6 +2,7 @@ import sqlite3
 import threading
 from pathlib import Path
 
+from ..state import SCHEMA as STATE_SCHEMA
 from ..state import to_iso, utc_now
 
 SCHEMA = """
@@ -62,6 +63,7 @@ class UiStore:
         self._lock = threading.Lock()
         with self._lock:
             self._conn.execute("PRAGMA journal_mode=WAL")
+            self._conn.executescript(STATE_SCHEMA)
             self._conn.executescript(SCHEMA)
             columns = {row["name"] for row in self._conn.execute("PRAGMA table_info(ui_reviews)")}
             for name in TOKEN_COLUMNS:
@@ -74,6 +76,9 @@ class UiStore:
 
     def query(self, sql: str, params: tuple = ()) -> list[dict]:
         return [dict(row) for row in self._execute(sql, params).fetchall()]
+
+    def execute(self, sql: str, params: tuple = ()) -> None:
+        self._execute(sql, params)
 
     def _update(self, table: str, allowed: set[str], row_id: int, fields: dict) -> None:
         unknown = set(fields) - allowed

@@ -18,6 +18,7 @@ class ReviewPlan:
     inline: int = 0
     moved_to_body: int = 0
     dropped: list[str] = field(default_factory=list)
+    inline_meta: list[dict] = field(default_factory=list)
 
 
 def general_body(item: str | dict) -> str:
@@ -104,6 +105,8 @@ def build_review(output: dict, diffs: dict[str, FileDiff], head_sha: str,
         if is_multiline:
             inline.update(start_line=start_line, start_side="RIGHT")
         inline_comments.append(inline)
+        plan.inline_meta.append({"path": path, "line": line, "severity": comment.get("severity"),
+                                 "skill": comment.get("source")})
 
     plan.inline = len(inline_comments)
     if inline_comments or body_items:

@@ -4,13 +4,15 @@ import logging
 import re
 import secrets
 import webbrowser
+from datetime import date
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
+from .. import digest, feedback
 from ..config import PROJECT_ROOT
-from . import insights
+from . import daemon_status, insights
 from .service import ReviewService, UiError
 
 log = logging.getLogger(__name__)
@@ -22,6 +24,7 @@ STATIC_FILES = {
     "app.js": JS,
     "fx.js": JS,
     "insights.js": JS,
+    "ops.js": JS,
     "settings.js": JS,
     "theme-boot.js": JS,
     "vendor/motion.js": JS,
@@ -34,6 +37,7 @@ CONTENT_SECURITY_POLICY = (
     "connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"
 )
 ICON_ROUTE = re.compile(r"^icons/([a-z]+(?:-face)?)\.png$")
+DIGEST_ROUTE = re.compile(r"^/api/digests/(\d{4}-W\d{2})$")
 REVIEW_ROUTE = re.compile(r"^/api/reviews/(\d+)$")
 FINDING_ROUTE = re.compile(r"^/api/findings/(\d+)$")
 PUBLISH_ROUTE = re.compile(r"^/api/findings/(\d+)/publish$")
@@ -148,6 +152,28 @@ def make_handler(service: ReviewService, token: str, port: int):
                 return HTTPStatus.OK, insights.history(service.store, service.config.github_user,
                                                        self._arg("from"), self._arg("to"),
                                                        self._arg("source") or "all")
+            if method == "GET" and path == "/api/quality":
+                return HTTPStatus.OK, insights.quality(service.store, self._arg("from"), self._arg("to"))
+            if method == "POST" and path == "/api/quality/refresh":
+                return HTTPStatus.OK, feedback.collect(service.config, service.store.query, service.store.execute)
+            if method == "GET" and path == "/api/daemon":
+                return HTTPStatus.OK, daemon_status.snapshot(service.config, service.store)
+            if method == "POST" and path == "/api/daemon/pause":
+                daemon_status.set_paused(service.store, bool(self._read_json().get("paused")))
+                return HTTPStatus.OK, daemon_status.snapshot(service.config, service.store)
+            if method == "GET" and path == "/api/digests":
+                return HTTPStatus.OK, service.store.query(
+                    "SELECT week, period_start, period_end, created_at, summary FROM digests ORDER BY week DESC")
+            if method == "POST" and path == "/api/digests/generate":
+                monday, sunday = digest.previous_week(date.today())
+                markdown, summary = digest.build(service.store, service.config.github_user, monday, sunday)
+                digest.save(service.store, monday, sunday, markdown, summary)
+                return HTTPStatus.OK, {"week": digest.week_key(monday)}
+            if method == "GET" and (match := DIGEST_ROUTE.match(path)):
+                rows = service.store.query("SELECT * FROM digests WHERE week = ?", (match.group(1),))
+                if not rows:
+                    raise UiError("resumo não encontrado", 404)
+                return HTTPStatus.OK, rows[0]
             if method == "GET" and path == "/api/usage":
                 return HTTPStatus.OK, insights.usage(service.store, service.config.github_user,
                                                      self._arg("from"), self._arg("to"))

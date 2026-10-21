@@ -72,6 +72,23 @@ def list_reviews(repo: str, number: int) -> list[dict]:
     return api_paginated(f"repos/{repo}/pulls/{number}/reviews", {"per_page": 100})
 
 
+def graphql(query: str, variables: dict) -> dict:
+    args = ["api", "graphql", "-f", f"query={query}"]
+    for key, value in variables.items():
+        flag = "-F" if isinstance(value, int) else "-f"
+        args += [flag, f"{key}={value}"]
+    output = _run(args)
+    try:
+        return json.loads(output)
+    except json.JSONDecodeError:
+        raise GhError(args, 0, "resposta não é JSON") from None
+
+
+def list_comments_of_review(repo: str, number: int, review_id: int) -> list[dict]:
+    return [comment for comment in list_review_comments(repo, number)
+            if comment.get("pull_request_review_id") == review_id]
+
+
 def add_reaction(repo: str, comment_id: int, content: str) -> int:
     reaction = api(
         f"repos/{repo}/issues/comments/{comment_id}/reactions", "POST", {"content": content}

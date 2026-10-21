@@ -1,6 +1,7 @@
 from collections import defaultdict
 from datetime import date, datetime, time, timedelta
 
+from .. import feedback
 from ..state import to_iso
 from .store import UiStore
 
@@ -90,4 +91,51 @@ def usage(store: UiStore, github_user: str, start: str | None, end: str | None) 
         "requesters": _rank(rows, "requester"),
         "repos": _rank(rows, "repo"),
         "models": _rank(rows, "model"),
+    }
+
+
+def _quality_group(rows: list[dict], key: str, labels: dict | None = None) -> list[dict]:
+    groups: dict[str, dict] = defaultdict(lambda: {"posted": 0, "useful": 0, "rejected": 0, "no_signal": 0})
+    for row in rows:
+        name = row[key] or "sem informação"
+        groups[(labels or {}).get(name, name)][row["outcome"]] += 1
+        groups[(labels or {}).get(name, name)]["posted"] += 1
+    result = []
+    for name, group in groups.items():
+        judged = group["useful"] + group["rejected"]
+        result.append({"name": name, **group,
+                       "precision": round(group["useful"] / judged, 3) if judged else None,
+                       "action_rate": round(group["useful"] / group["posted"], 3) if group["posted"] else None})
+    return sorted(result, key=lambda item: (-item["posted"], item["name"]))
+
+
+def quality(store: UiStore, start: str | None, end: str | None) -> dict:
+    since, until = period_bounds(start, end)
+    rows = store.query("SELECT * FROM posted_comments WHERE posted_at >= ? AND posted_at < ?", (since, until))
+    for row in rows:
+        row["outcome"] = feedback.outcome(row)
+    curation = store.query(
+        "SELECT f.status, COUNT(*) AS total FROM ui_findings f JOIN ui_reviews r ON r.id = f.review_id "
+        "WHERE r.finished_at >= ? AND r.finished_at < ? GROUP BY f.status",
+        (since, until),
+    )
+    curation_counts = {row["status"]: row["total"] for row in curation}
+    generated = sum(curation_counts.values())
+    last_check = store.query("SELECT MAX(checked_at) AS last FROM posted_comments")[0]["last"]
+    totals = _quality_group(rows, "kind", {"review": "todos", "issue": "todos"})
+    return {
+        "totals": totals[0] if totals else {"posted": 0, "useful": 0, "rejected": 0, "no_signal": 0,
+                                            "precision": None, "action_rate": None},
+        "by_skill": _quality_group(rows, "skill", {"ambas": "as duas skills"}),
+        "by_severity": _quality_group(rows, "severity"),
+        "by_model": _quality_group(rows, "model"),
+        "by_source": _quality_group(rows, "source", {"auto": "automático", "ui": "interface"}),
+        "curation": {
+            "generated": generated,
+            "posted": curation_counts.get("posted", 0),
+            "discarded": curation_counts.get("discarded", 0),
+            "discard_rate": round(curation_counts.get("discarded", 0) / generated, 3) if generated else None,
+        },
+        "last_checked_at": last_check,
+        "comments": sorted(rows, key=lambda row: row["posted_at"], reverse=True)[:50],
     }

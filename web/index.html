@@ -26,12 +26,16 @@
       <button class="topnav-link" type="button" data-page="review" aria-current="page"><span>Revisar</span></button>
       <button class="topnav-link" type="button" data-page="history"><span>Histórico</span></button>
       <button class="topnav-link" type="button" data-page="usage"><span>Uso</span></button>
+      <button class="topnav-link" type="button" data-page="quality"><span>Qualidade</span></button>
+      <button class="topnav-link" type="button" data-page="daemon"><span><i class="health-dot" id="health-dot" data-tone="unknown"></i>Daemon</span></button>
     </nav>
     <span class="topbar-note">Nada vai para o PR sem você clicar em publicar</span>
     <button class="icon-button" id="open-settings" type="button" aria-label="Configurações" aria-haspopup="dialog">
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15.5a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7Z"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1.08-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1.08 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z"/></svg>
     </button>
   </header>
+
+  <div class="alert-banner" id="daemon-alerts" hidden></div>
 
   <div class="shell" id="page-review">
     <aside class="rail">
@@ -176,6 +180,76 @@
       <section class="ranking" aria-labelledby="rank-models-title">
         <h2 id="rank-models-title">Gasto por modelo</h2>
         <ol class="ranking-list" id="rank-models"></ol>
+      </section>
+    </div>
+    <section class="digests" aria-labelledby="digests-title">
+      <div class="section-head">
+        <div>
+          <h2 id="digests-title">Resumos semanais</h2>
+          <p>Gerados toda segunda depois das 8h, com notificação no sistema.</p>
+        </div>
+        <button class="button button-small" type="button" id="generate-digest">Gerar o da semana passada</button>
+      </div>
+      <div class="digests-body">
+        <ol class="digest-list" id="digest-list"></ol>
+        <article class="report digest-view" id="digest-view"></article>
+      </div>
+    </section>
+  </section>
+
+  <section class="page" id="page-quality" hidden aria-labelledby="quality-page-title">
+    <div class="page-head">
+      <div>
+        <h1 id="quality-page-title">Qualidade do review</h1>
+        <p>Um comentário publicado conta como útil quando a thread é resolvida, recebe 👍 de alguém do time ou o código perto da linha muda depois. Conta como rejeitado quando recebe só 👎.</p>
+      </div>
+    </div>
+    <div class="page-toolbar">
+      <div class="period" id="quality-period"></div>
+      <div class="toolbar-actions">
+        <span class="muted-note" id="quality-checked"></span>
+        <button class="button button-small" type="button" id="refresh-quality">Atualizar sinais agora</button>
+      </div>
+    </div>
+    <div class="stats" id="quality-stats"></div>
+    <div class="rankings" id="quality-groups"></div>
+    <div class="table-wrap">
+      <table class="data-table">
+        <thead>
+          <tr>
+            <th scope="col">PR</th>
+            <th scope="col">Linha</th>
+            <th scope="col">Severidade</th>
+            <th scope="col">Resultado</th>
+            <th scope="col">Sinais</th>
+          </tr>
+        </thead>
+        <tbody id="quality-rows"></tbody>
+      </table>
+    </div>
+  </section>
+
+  <section class="page" id="page-daemon" hidden aria-labelledby="daemon-page-title">
+    <div class="page-head">
+      <div>
+        <h1 id="daemon-page-title">Daemon</h1>
+        <p>O serviço que lê os comentários <span class="mono">@parizpaulo review</span> e roda os reviews automáticos.</p>
+      </div>
+      <button class="button" type="button" id="toggle-pause">Pausar</button>
+    </div>
+    <div class="stats" id="daemon-stats"></div>
+    <div class="rankings">
+      <section class="ranking">
+        <h2>Agora</h2>
+        <div id="daemon-running"></div>
+      </section>
+      <section class="ranking">
+        <h2>Fila</h2>
+        <ol class="ranking-list" id="daemon-queue"></ol>
+      </section>
+      <section class="ranking">
+        <h2>Últimos erros</h2>
+        <ol class="ranking-list" id="daemon-errors"></ol>
       </section>
     </div>
   </section>

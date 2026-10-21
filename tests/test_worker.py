@@ -199,6 +199,21 @@ class WorkerTest(unittest.TestCase):
         self.assertEqual((row["input_tokens"], row["output_tokens"], row["cache_read_tokens"],
                           row["cache_write_tokens"]), (5, 7, 100, 20))
 
+    def test_paused_daemon_does_not_claim_jobs(self):
+        self.state.set_status("paused", "1")
+        self.state.enqueue_job("org/repo", 10, 77)
+        self.assertFalse(Worker(self.config, self.state).run_next())
+        self.run_review.assert_not_called()
+
+    def test_posted_inline_comments_are_tracked_with_metadata(self):
+        output = dict(OUTPUT, comments=[dict(OUTPUT["comments"][0], severity="AJUSTA", source="ambas")])
+        self.run_review.return_value = ClaudeResult(output, 0.4, 10.0, {"permission_denials": []})
+        self.gh.list_comments_of_review.return_value = [{"id": 501, "path": "src/a.php", "line": 2}]
+        self.process()
+        row = self.state.query("SELECT * FROM posted_comments")[0]
+        self.assertEqual((row["comment_id"], row["source"], row["severity"], row["skill"], row["head_sha"]),
+                         (501, "auto", "AJUSTA", "ambas", "abc1234567"))
+
     def test_manual_job_does_not_touch_reactions(self):
         self.process(comment_id=0)
         self.gh.add_reaction.assert_not_called()

@@ -3,7 +3,7 @@ import threading
 import time
 from typing import Callable
 
-from .. import gh
+from .. import feedback, gh
 from ..claude_runner import ClaudeError, build_prompt, run_review
 from ..config import Config, Tier
 from ..diff import FileDiff, parse_pull_files
@@ -220,15 +220,20 @@ class ReviewService:
         if not self.store.claim_for_publish(finding_id):
             raise UiError("só dá para publicar finding aprovado", 409)
         try:
-            url = self._post(finding, self.store.get_review(finding["review_id"]))
+            review = self.store.get_review(finding["review_id"])
+            kind, comment = self._post(finding, review)
         except Exception:
             self.store.update_finding(finding_id, status="approved")
             raise
-        self.store.update_finding(finding_id, status="posted", posted_url=url,
+        self.store.update_finding(finding_id, status="posted", posted_url=comment["html_url"],
                                   posted_at=to_iso(utc_now()))
+        feedback.record(self.store.execute, comment["id"], kind, "ui", review["repo"], review["pr"],
+                        review["head_sha"], finding["path"] if kind == "review" else None,
+                        finding["line"] if kind == "review" else None, finding["severity"],
+                        finding["source"], review["model"])
         return self.store.get_finding(finding_id)
 
-    def _post(self, finding: dict, review: dict) -> str:
+    def _post(self, finding: dict, review: dict) -> tuple[str, dict]:
         if find_secrets([finding["body"]]):
             raise UiError("o texto parece conter um segredo, não vou publicar", 422)
         body = neutralize_mentions(finding["body"])
@@ -240,12 +245,12 @@ class ReviewService:
                 if finding["start_line"]:
                     payload.update(start_line=finding["start_line"], start_side="RIGHT")
                 try:
-                    return gh.post_review_comment(repo, number, payload)["html_url"]
+                    return "review", gh.post_review_comment(repo, number, payload)
                 except gh.GhError as error:
                     if "HTTP 422" not in error.stderr:
                         raise
                     log.warning("ui: linha recusada pelo GitHub, publicando como comentário geral")
             location = f"`{finding['path']}:{finding['line']}` — " if finding["path"] else ""
-            return gh.create_issue_comment(repo, number, f"{location}{shorten(body, MAX_BODY_CHARS)}")["html_url"]
+            return "issue", gh.create_issue_comment(repo, number, f"{location}{shorten(body, MAX_BODY_CHARS)}")
         except gh.GhError as error:
             raise UiError(f"GitHub recusou: {error.stderr.strip()[:200]}", 502) from None
