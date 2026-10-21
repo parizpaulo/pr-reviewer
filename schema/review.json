@@ -1,0 +1,26 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["comments", "general", "report_markdown"],
+  "properties": {
+    "comments": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["path", "line", "body"],
+        "properties": {
+          "path": { "type": "string", "minLength": 1 },
+          "line": { "type": "integer", "minimum": 1 },
+          "start_line": { "type": ["integer", "null"], "minimum": 1 },
+          "body": { "type": "string", "minLength": 1 }
+        }
+      }
+    },
+    "general": {
+      "type": "array",
+      "items": { "type": "string", "minLength": 1 }
+    },
+    "report_markdown": { "type": "string" }
+  }
+}

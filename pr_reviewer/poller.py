@@ -1,0 +1,97 @@
+import logging
+import re
+from dataclasses import dataclass
+from datetime import timedelta
+from enum import Enum
+
+from . import gh
+from .config import Config
+from .state import State, from_iso, to_iso, utc_now
+
+log = logging.getLogger(__name__)
+
+CURSOR_OVERLAP = timedelta(minutes=2)
+PULL_URL = re.compile(r"/pull/(\d+)(?:#|$)")
+
+
+class Verdict(Enum):
+    TRIGGER = "trigger"
+    NOT_PULL_REQUEST = "not_pull_request"
+    NOT_COMMAND = "not_command"
+    NOT_ALLOWED = "not_allowed"
+
+
+@dataclass(frozen=True)
+class Classification:
+    verdict: Verdict
+    pr: int | None = None
+
+
+def classify_comment(comment: dict, config: Config) -> Classification:
+    match = PULL_URL.search(comment.get("html_url", ""))
+    if not match:
+        return Classification(Verdict.NOT_PULL_REQUEST)
+    pr = int(match.group(1))
+    if (comment.get("body") or "").strip().lower() != config.trigger.lower():
+        return Classification(Verdict.NOT_COMMAND, pr)
+    if comment["user"]["login"].lower() not in config.allowlist:
+        return Classification(Verdict.NOT_ALLOWED, pr)
+    return Classification(Verdict.TRIGGER, pr)
+
+
+def next_cursor(current: str, comments: list[dict]) -> str:
+    if not comments:
+        return current
+    newest = max(from_iso(comment["updated_at"]) for comment in comments)
+    return max(current, to_iso(newest - CURSOR_OVERLAP))
+
+
+def poll_repo(repo: str, config: Config, state: State, dry_run: bool = False) -> list[int]:
+    since = state.get_cursor(repo)
+    if since is None:
+        if not dry_run:
+            state.set_cursor(repo, to_iso(utc_now()))
+        log.info("%s: primeiro poll, cursor iniciado agora (histórico ignorado)", repo)
+        return []
+
+    comments = gh.list_issue_comments(repo, since)
+    enqueued = []
+    for comment in comments:
+        classification = classify_comment(comment, config)
+        if classification.verdict is not Verdict.TRIGGER:
+            if classification.verdict is Verdict.NOT_ALLOWED:
+                log.info("%s#%s: comando de %s ignorado (fora da allowlist)",
+                         repo, classification.pr, comment["user"]["login"])
+            continue
+        if state.is_comment_processed(comment["id"]):
+            continue
+
+        user = comment["user"]["login"]
+        if dry_run:
+            log.info("[dry-run] %s#%s: enfileiraria comentário %s de %s",
+                     repo, classification.pr, comment["id"], user)
+            continue
+
+        state.mark_comment_processed(comment["id"], repo, classification.pr, user, "trigger")
+        job_id = state.enqueue_job(repo, classification.pr, comment["id"])
+        if job_id is None:
+            log.info("%s#%s: já existe review na fila/rodando, comentário %s descartado",
+                     repo, classification.pr, comment["id"])
+            continue
+        log.info("%s#%s: job %s enfileirado (comentário %s de %s)",
+                 repo, classification.pr, job_id, comment["id"], user)
+        enqueued.append(job_id)
+
+    if not dry_run:
+        state.set_cursor(repo, next_cursor(since, comments))
+    return enqueued
+
+
+def poll_once(config: Config, state: State, dry_run: bool = False) -> list[int]:
+    enqueued = []
+    for repo in config.repos:
+        try:
+            enqueued += poll_repo(repo.name, config, state, dry_run)
+        except gh.GhError as error:
+            log.error("%s: falha no poll: %s", repo.name, error)
+    return enqueued

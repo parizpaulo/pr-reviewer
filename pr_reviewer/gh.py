@@ -1,0 +1,74 @@
+import json
+import subprocess
+from typing import Any
+
+
+class GhError(RuntimeError):
+    def __init__(self, args: list[str], returncode: int, stderr: str):
+        super().__init__(f"gh {' '.join(args)} falhou ({returncode}): {stderr.strip()}")
+        self.returncode = returncode
+        self.stderr = stderr
+
+
+def _run(args: list[str], stdin: str | None = None) -> str:
+    result = subprocess.run(
+        ["gh", *args], input=stdin, capture_output=True, text=True, timeout=120
+    )
+    if result.returncode != 0:
+        raise GhError(args, result.returncode, result.stderr)
+    return result.stdout
+
+
+def api(path: str, method: str = "GET", fields: dict[str, Any] | None = None,
+        body: dict | None = None) -> Any:
+    args = ["api", "-X", method, path]
+    for key, value in (fields or {}).items():
+        args += ["-f", f"{key}={value}"]
+    stdin = None
+    if body is not None:
+        args += ["--input", "-"]
+        stdin = json.dumps(body)
+    output = _run(args, stdin)
+    return json.loads(output) if output.strip() else None
+
+
+def api_paginated(path: str, fields: dict[str, Any] | None = None) -> list:
+    args = ["api", "-X", "GET", path, "--paginate", "--slurp"]
+    for key, value in (fields or {}).items():
+        args += ["-f", f"{key}={value}"]
+    pages = json.loads(_run(args))
+    return [item for page in pages for item in page]
+
+
+def list_issue_comments(repo: str, since: str) -> list[dict]:
+    return api_paginated(
+        f"repos/{repo}/issues/comments",
+        {"since": since, "sort": "updated", "direction": "asc", "per_page": 100},
+    )
+
+
+def get_pull(repo: str, number: int) -> dict:
+    return api(f"repos/{repo}/pulls/{number}")
+
+
+def list_pull_files(repo: str, number: int) -> list[dict]:
+    return api_paginated(f"repos/{repo}/pulls/{number}/files", {"per_page": 100})
+
+
+def add_reaction(repo: str, comment_id: int, content: str) -> int:
+    reaction = api(
+        f"repos/{repo}/issues/comments/{comment_id}/reactions", "POST", {"content": content}
+    )
+    return reaction["id"]
+
+
+def remove_reaction(repo: str, comment_id: int, reaction_id: int) -> None:
+    api(f"repos/{repo}/issues/comments/{comment_id}/reactions/{reaction_id}", "DELETE")
+
+
+def post_issue_comment(repo: str, number: int, body: str) -> int:
+    return api(f"repos/{repo}/issues/{number}/comments", "POST", {"body": body})["id"]
+
+
+def post_review(repo: str, number: int, payload: dict) -> int:
+    return api(f"repos/{repo}/pulls/{number}/reviews", "POST", body=payload)["id"]

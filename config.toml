@@ -1,0 +1,57 @@
+github_user = "parizpaulo"
+trigger = "@parizpaulo review"
+poll_interval_seconds = 90
+allowlist = ["parizpaulo", "SandroGreenn", "NathanDamaceno", "WenerSantos3", "guilhermeneves-cloud"]
+
+[limits]
+cooldown_minutes = 30
+daily_reviews = 10
+max_diff_lines = 1500
+max_budget_usd = 5.0
+claude_timeout_minutes = 25
+
+[claude]
+model = "opus"
+effort = "high"
+
+[ignore]
+globs = [
+  "*.lock", "package-lock.json", "composer.lock", "yarn.lock", "pnpm-lock.yaml",
+  "*.min.js", "*.min.css", "*.map",
+  "dist/*", "build/*", "vendor/*", "node_modules/*", "public/build/*",
+  "*/__snapshots__/*", ".eng-docs/*",
+  "*.svg", "*.png", "*.jpg", "*.jpeg", "*.gif", "*.webp", "*.ico",
+  "*.woff", "*.woff2", "*.ttf", "*.eot", "*.pdf", "*.zip",
+]
+
+[[repos]]
+name = "greenn-company/greenn-back"
+local_path = "~/Documentos/greenn-local/greenn-back"
+
+[[repos]]
+name = "greenn-company/gateway"
+local_path = "~/Documentos/greenn-local/gateway"
+
+[[repos]]
+name = "greenn-company/greenn-assinatura"
+local_path = "~/Documentos/greenn-local/assinaturas"
+
+[[repos]]
+name = "greenn-company/message"
+local_path = "~/Documentos/greenn-local/messages"
+
+[[repos]]
+name = "greenn-company/new-checkout"
+local_path = "~/Documentos/greenn-local/new-checkout"
+
+[[repos]]
+name = "greenn-company/greenn-adm"
+local_path = "~/Documentos/greenn-local/greenn-adm"
+
+[[repos]]
+name = "greenn-company/greenn-erp"
+local_path = "~/Documentos/greenn-local/greenn-erp"
+
+[[repos]]
+name = "greenn-company/devops-ai-context"
+local_path = "~/Documentos/greenn-local/devops-ai-context"

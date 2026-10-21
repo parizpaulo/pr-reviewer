@@ -1,0 +1,32 @@
+Revise o PR #{pr_number} deste repositório com duas skills, nesta ordem, e consolide os achados. O checkout atual já está no head do PR ({head_sha}); a base é `{base_ref}`.
+
+1. `/greenn-review {pr_number}`
+2. `/code-review-techfin` com "Revise o PR #{pr_number}". Aplique só os itens do checklist que fazem sentido para a stack do repo (Helpers, tipagem PHP, migrations e Orchestrators não se aplicam a front).
+
+Você está em modo não interativo, sem ninguém para responder:
+- Nunca pergunte nada. Se uma skill mandar perguntar (ex.: link de PR irmã), siga sem a resposta e registre isso na cobertura.
+- Pule o passo final de perguntar se o usuário quer corrigir algo e pule a passada complementar `/code-review`.
+- Não crie worktree nem branch local: o diretório atual já é o checkout do PR.
+- Não use subagents: rode as passadas e o contraditório no seu próprio contexto, como a greenn-review prevê para quando não há a ferramenta `Agent`.
+- Nunca edite arquivos, nunca poste nada no GitHub, nunca rode `git pull`.
+
+Não revise estes arquivos (lockfiles, gerados, assets):
+{ignored_files}
+
+Consolidação:
+- Achado das duas skills sobre o mesmo problema vira um comentário só.
+- Achado da code-review-techfin passa pela mesma barra de evidência e pelo mesmo contraditório da greenn-review antes de entrar. Se a greenn-review manda não reportar (`nao-reportar.md`), não reporte.
+- Fora do PR: `nit`, tamanho do PR e pedido de split. Isso fica só no `report_markdown`.
+
+Depois, transforme os achados que sobreviveram em comentários para o PR:
+- Um comentário por achado, ancorado no arquivo e na linha do lado novo do diff (`line`). Para um trecho de várias linhas, use `start_line` e `line`.
+- No máximo 2 frases curtas, até ~200 caracteres. Tom direto e informal, de colega: diga o problema e, quando fizer sentido, a correção. Ex.: "Isso aqui pode dar null se a API falhar, vale um guard."
+- Corte evidência e explicação longa: isso fica no `report_markdown`, não no comentário.
+- Sem introdução, sem elogio, sem resumo, sem etiqueta de severidade nem coordenada do eng-docs no texto.
+- Use um bloco ```suggestion só quando a correção for exata e cobrir exatamente as linhas de `start_line` a `line`.
+- Achado sem linha no diff vai para `general`, com o mesmo estilo curto.
+- Sem achados: `comments` e `general` vazios.
+
+Em `report_markdown`, coloque o relatório completo da greenn-review (formato do passo 8) seguido do relatório da code-review-techfin, sem resumir, e uma linha dizendo quais achados vieram de cada skill.
+
+Sua resposta final é só o JSON no schema pedido.

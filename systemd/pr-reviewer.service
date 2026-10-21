@@ -1,0 +1,18 @@
+[Unit]
+Description=pr-reviewer: review automático de PR via @parizpaulo review
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=%h/pr-reviewer
+ExecStart=/usr/bin/python3 -m pr_reviewer run
+Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin
+Environment=PYTHONUNBUFFERED=1
+Restart=on-failure
+RestartSec=30
+KillMode=mixed
+TimeoutStopSec=20
+
+[Install]
+WantedBy=default.target

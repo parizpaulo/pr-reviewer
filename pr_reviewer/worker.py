@@ -1,0 +1,203 @@
+import json
+import logging
+import subprocess
+import time
+from contextlib import contextmanager
+from pathlib import Path
+
+from . import gh, messages
+from .claude_runner import ClaudeError, build_prompt, run_review
+from .config import Config, RepoConfig
+from .diff import parse_pull_files
+from .review import body_only_payload, build_review
+from .rules import (REACTION_FAILURE, REACTION_SUCCESS, Rejection, check_before_review,
+                    is_ignored)
+from .state import Job, State, to_iso, utc_now
+
+log = logging.getLogger(__name__)
+
+MANUAL_COMMENT_ID = 0
+
+
+class JobFailed(RuntimeError):
+    pass
+
+
+class Worker:
+    def __init__(self, config: Config, state: State, dry_run: bool = False):
+        self.config = config
+        self.state = state
+        self.dry_run = dry_run
+        self.runs_log = config.data_dir / "runs.jsonl"
+
+    def run_next(self) -> bool:
+        job = self.state.claim_next_job()
+        if job is None:
+            return False
+        self.process(job)
+        return True
+
+    def process(self, job: Job) -> None:
+        started = time.monotonic()
+        record = {"job": job.id, "repo": job.repo, "pr": job.pr, "dry_run": self.dry_run}
+        eyes_id = self._react(job, "eyes")
+        if eyes_id:
+            self.state.set_job_reaction(job.id, eyes_id)
+
+        try:
+            outcome = self._review(job, record)
+        except Exception as error:
+            reason = str(error) if isinstance(error, (JobFailed, ClaudeError)) else "erro interno"
+            log.exception("%s#%s: job %s falhou", job.repo, job.pr, job.id)
+            self._reply(job, messages.failed(reason))
+            self._finish_reaction(job, eyes_id, REACTION_FAILURE)
+            self.state.finish_job(job.id, "error", str(error)[:500])
+            record.update(status="error", error=str(error)[:500])
+        else:
+            if isinstance(outcome, Rejection):
+                self._reply(job, outcome.message)
+                self._finish_reaction(job, eyes_id, outcome.reaction)
+                self.state.finish_job(job.id, "skipped", outcome.code)
+                record.update(status="skipped", reason=outcome.code)
+            else:
+                self._finish_reaction(job, eyes_id, REACTION_SUCCESS)
+                self.state.finish_job(job.id, "done")
+                record.update(status="done")
+        finally:
+            record.update(finished_at=to_iso(utc_now()), duration_s=round(time.monotonic() - started, 1))
+            self._append_run(record)
+
+    def _review(self, job: Job, record: dict) -> Rejection | None:
+        repo_config = self.config.repo(job.repo)
+        if repo_config is None or not repo_config.local_path.is_dir():
+            raise JobFailed(messages.repo_not_configured(job.repo))
+
+        pull = gh.get_pull(job.repo, job.pr)
+        files = gh.list_pull_files(job.repo, job.pr)
+        head_sha = pull["head"]["sha"]
+        record["sha"] = head_sha
+        self.state.set_job_head_sha(job.id, head_sha)
+
+        rejection = check_before_review(self.config, self.state, job.repo, pull, files, utc_now())
+        if rejection:
+            log.info("%s#%s: review pulado (%s)", job.repo, job.pr, rejection.code)
+            return rejection
+
+        ignored = [item["filename"] for item in files
+                   if is_ignored(item["filename"], self.config.ignore_globs)]
+        prompt = build_prompt(job.pr, head_sha, pull["base"]["ref"], ignored)
+
+        with checkout(repo_config, self.config.data_dir, job.pr, head_sha, pull["base"]["ref"]) as cwd:
+            self.state.mark_claude_invoked(job.id)
+            log.info("%s#%s: rodando claude em %s", job.repo, job.pr, head_sha[:7])
+            result = run_review(self.config, cwd, prompt)
+
+        report_path = self._save_report(repo_config, job, head_sha, result.output)
+        plan = build_review(result.output, parse_pull_files(files), head_sha, self.config.ignore_globs)
+        record.update(
+            cost_usd=result.cost_usd, claude_s=round(result.duration_s, 1),
+            inline=plan.inline, moved_to_body=plan.moved_to_body, dropped=plan.dropped,
+            permission_denials=len(result.raw.get("permission_denials") or []),
+            report=str(report_path),
+        )
+
+        review_id = self._post_review(job, plan)
+        record["review_id"] = review_id
+        if not self.dry_run:
+            self.state.record_review(job.repo, job.pr, head_sha, review_id,
+                                     plan.inline + plan.moved_to_body, result.duration_s,
+                                     result.cost_usd)
+        return None
+
+    def _post_review(self, job: Job, plan) -> int | None:
+        if self.dry_run:
+            path = self.config.data_dir / "dry-run" / f"{job.repo.replace('/', '-')}-{job.pr}.json"
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(json.dumps(plan.payload, ensure_ascii=False, indent=2))
+            log.info("[dry-run] payload salvo em %s", path)
+            return None
+        try:
+            return gh.post_review(job.repo, job.pr, plan.payload)
+        except gh.GhError as error:
+            if "HTTP 422" not in error.stderr:
+                raise
+            log.warning("%s#%s: review inline recusado (422), postando só no corpo", job.repo, job.pr)
+            return gh.post_review(job.repo, job.pr, body_only_payload(plan))
+
+    def _save_report(self, repo_config: RepoConfig, job: Job, head_sha: str, output: dict) -> Path:
+        path = self.config.data_dir / "reports" / f"{repo_config.slug}-{job.pr}-{head_sha[:7]}-job{job.id}.md"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(output.get("report_markdown", ""))
+        path.with_suffix(".json").write_text(json.dumps(output, ensure_ascii=False, indent=2))
+        return path
+
+    def _has_comment(self, job: Job) -> bool:
+        return not self.dry_run and job.comment_id != MANUAL_COMMENT_ID
+
+    def _react(self, job: Job, content: str) -> int | None:
+        if not self._has_comment(job):
+            return None
+        try:
+            return gh.add_reaction(job.repo, job.comment_id, content)
+        except gh.GhError as error:
+            log.warning("%s#%s: falha ao reagir %s: %s", job.repo, job.pr, content, error)
+            return None
+
+    def _finish_reaction(self, job: Job, eyes_id: int | None, content: str) -> None:
+        if not self._has_comment(job):
+            return
+        if eyes_id:
+            try:
+                gh.remove_reaction(job.repo, job.comment_id, eyes_id)
+            except gh.GhError as error:
+                log.warning("%s#%s: falha ao remover 👀: %s", job.repo, job.pr, error)
+        self._react(job, content)
+
+    def _reply(self, job: Job, body: str) -> None:
+        if self.dry_run:
+            log.info("[dry-run] %s#%s: responderia: %s", job.repo, job.pr, body)
+            return
+        try:
+            gh.post_issue_comment(job.repo, job.pr, body)
+        except gh.GhError as error:
+            log.warning("%s#%s: falha ao comentar: %s", job.repo, job.pr, error)
+
+    def _append_run(self, record: dict) -> None:
+        self.runs_log.parent.mkdir(parents=True, exist_ok=True)
+        with self.runs_log.open("a") as file:
+            file.write(json.dumps(record, ensure_ascii=False) + "\n")
+        log.info("run: %s", json.dumps(record, ensure_ascii=False))
+
+    def notify_interrupted(self, jobs: list[Job]) -> None:
+        for job in jobs:
+            log.warning("%s#%s: job %s interrompido no restart anterior", job.repo, job.pr, job.id)
+            self._reply(job, messages.interrupted())
+            self._finish_reaction(job, job.eyes_reaction_id, REACTION_FAILURE)
+
+
+def _git(repo_path: Path, *args: str) -> None:
+    result = subprocess.run(["git", "-C", str(repo_path), *args],
+                            capture_output=True, text=True, timeout=300)
+    if result.returncode != 0:
+        raise JobFailed(f"git {args[0]} falhou: {result.stderr.strip()[-200:]}")
+
+
+@contextmanager
+def checkout(repo_config: RepoConfig, data_dir: Path, pr: int, head_sha: str, base_ref: str):
+    worktree = data_dir / "worktrees" / f"{repo_config.slug}-{pr}-{head_sha[:7]}"
+    repo_path = repo_config.local_path
+    _git(repo_path, "fetch", "-q", "origin", f"pull/{pr}/head", base_ref)
+    try:
+        _git(repo_path, "fetch", "-q", "origin", "production")
+    except JobFailed:
+        log.info("%s sem branch production no remoto", repo_config.name)
+    if worktree.exists():
+        _git(repo_path, "worktree", "remove", "--force", str(worktree))
+    _git(repo_path, "worktree", "add", "-q", "--detach", str(worktree), head_sha)
+    try:
+        yield worktree
+    finally:
+        try:
+            _git(repo_path, "worktree", "remove", "--force", str(worktree))
+        except JobFailed as error:
+            log.warning("falha ao remover worktree %s: %s", worktree, error)
