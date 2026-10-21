@@ -14,13 +14,6 @@ export const THEMES = [
   { value: "light", label: "Claro" },
   { value: "dark", label: "Escuro" },
 ];
-export const FONTS = [
-  { value: "geist", label: "Geist", family: "\"Geist\", ui-sans-serif, system-ui, sans-serif" },
-  { value: "inter", label: "Inter", family: "\"Inter\", ui-sans-serif, system-ui, sans-serif" },
-  { value: "plex", label: "IBM Plex", family: "\"IBM Plex Sans\", ui-sans-serif, system-ui, sans-serif" },
-  { value: "system", label: "Sistema", family: "ui-sans-serif, system-ui, sans-serif" },
-];
-
 const systemLight = window.matchMedia("(prefers-color-scheme: light)");
 
 function read() {
@@ -31,8 +24,9 @@ function read() {
   }
 }
 
-export const settings = { theme: "system", accent: "mono", font: "geist", ...read() };
+export const settings = { theme: "system", accent: "mono", ...read() };
 delete settings.motion;
+delete settings.font;
 
 function save() {
   try {
@@ -70,12 +64,6 @@ function applyAccent() {
   }
 }
 
-function applyFont() {
-  const font = FONTS.find(({ value }) => value === settings.font) || FONTS[0];
-  if (font.value === "geist") document.documentElement.style.removeProperty("--font-sans");
-  else document.documentElement.style.setProperty("--font-sans", font.family);
-}
-
 function applyTheme(origin) {
   const root = document.documentElement;
   const next = resolvedTheme();
@@ -99,7 +87,6 @@ export function update(changes, origin) {
   Object.assign(settings, changes);
   save();
   applyAccent();
-  applyFont();
   applyTheme(origin);
 }
 
@@ -107,6 +94,5 @@ systemLight.addEventListener("change", () => applyTheme());
 
 export function init() {
   applyAccent();
-  applyFont();
   applyTheme();
 }

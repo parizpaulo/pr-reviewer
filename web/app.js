@@ -1,6 +1,6 @@
 import * as fx from "./fx.js";
 import { createInsights, formatTokens, tokenBreakdown } from "./insights.js";
-import { ACCENTS, FONTS, THEMES, init as initSettings, settings, update as updateSettings } from "./settings.js";
+import { ACCENTS, THEMES, init as initSettings, settings, update as updateSettings } from "./settings.js";
 
 const TOKEN = document.querySelector('meta[name="pr-reviewer-token"]').content;
 const PULL_LINK = /^https?:\/\/github\.com\/[\w.-]+\/[\w.-]+\/pull\/\d+/;
@@ -645,13 +645,6 @@ function renderSettings() {
     const rect = event.currentTarget.getBoundingClientRect();
     updateSettings({ theme: value }, { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 });
     renderSettings();
-  });
-  renderSegmented("font-options", FONTS, settings.font, null, (value) => {
-    updateSettings({ font: value });
-    renderSettings();
-  });
-  $("font-options").querySelectorAll(".segment").forEach((segment, index) => {
-    segment.style.fontFamily = FONTS[index].family;
   });
   const isPreset = ACCENTS.some(({ value }) => value === settings.accent);
   $("accent-options").replaceChildren(...ACCENTS.map(({ value, label }) => h("button", {

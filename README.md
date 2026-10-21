@@ -49,7 +49,7 @@ Cole o link do PR, ajuste modelo, esforço e teto (vêm pré-preenchidos com o t
 | Tokens | cada review guarda entrada, saída, cache lido e cache gravado (somados de todos os modelos usados); o total aparece no cabeçalho do review, com o detalhe ao passar o mouse |
 | Aba Histórico | une os reviews automáticos (`@parizpaulo review`) e os da interface; filtra por período (hoje, 7, 30, 90 dias ou datas) e por origem; mostra quem pediu, modelo, comentários, tokens e custo |
 | Aba Uso | no período escolhido: totais, devs que mais pedem review, projetos mais revisados e autores de PR mais revisados |
-| Configurações | engrenagem no topo: tema (sistema, claro, escuro), cor principal (presets ou qualquer cor) e fonte (Geist, Inter, IBM Plex Sans ou a do sistema); fica salvo no navegador |
+| Configurações | engrenagem no topo: tema (sistema, claro, escuro), cor principal (presets ou qualquer cor); fica salvo no navegador |
 | Animações | [Motion](https://motion.dev) 11.11.13 vendorizado em `web/vendor/` (MIT, sem CDN); sempre ligadas |
 
 Animações com função, não enfeite:
