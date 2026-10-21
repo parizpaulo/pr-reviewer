@@ -582,19 +582,34 @@ textarea[readonly] { border-color: var(--border); color: var(--muted); resize: n
 .toast { display: flex; align-items: center; gap: 10px; }
 .toast .mascot { width: 26px; height: 26px; }
 
-.topnav { display: flex; gap: 2px; margin-left: 12px; }
+.topnav { display: flex; align-self: stretch; gap: 4px; margin-left: 12px; }
 .topnav-link {
-  height: 32px;
-  padding: 0 12px;
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  height: 100%;
+  padding: 0 4px;
   border: 0;
-  border-radius: var(--radius-sm);
   background: transparent;
   color: var(--muted);
   font-size: 13px;
   cursor: pointer;
 }
-.topnav-link:hover { color: var(--text); background: var(--surface-raised); }
-.topnav-link[aria-current="page"] { color: var(--text); background: var(--surface-raised); box-shadow: inset 0 -2px 0 var(--accent); }
+.topnav-link > span { padding: 6px 8px; border-radius: var(--radius-sm); }
+.topnav-link:hover { color: var(--text); }
+.topnav-link:hover > span { background: var(--neutral-bg); }
+.topnav-link:focus-visible { outline: none; }
+.topnav-link:focus-visible > span { outline: 2px solid var(--accent-text); outline-offset: 0; }
+.topnav-link[aria-current="page"] { color: var(--text); font-weight: 500; }
+.topnav-link[aria-current="page"]::after {
+  content: "";
+  position: absolute;
+  left: 12px;
+  right: 12px;
+  bottom: -1px;
+  height: 2px;
+  background: var(--accent);
+}
 
 .page { max-width: 1180px; margin: 0 auto; padding: 32px 40px 80px; display: flex; flex-direction: column; gap: 20px; }
 .page-head h1 { font-size: 24px; font-weight: 600; letter-spacing: -0.02em; }
