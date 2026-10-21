@@ -573,7 +573,11 @@ textarea[readonly] { border-color: var(--border); color: var(--muted); resize: n
 ::view-transition-old(root), ::view-transition-new(root) { animation: none; mix-blend-mode: normal; }
 ::view-transition-new(root) { z-index: 2; }
 .severity .mascot { width: 18px; height: 18px; }
-.button .mascot { width: 20px; height: 20px; margin-left: -4px; }
+.button-icon { width: 15px; height: 15px; margin-left: -2px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; flex-shrink: 0; }
+.button-approve { background: var(--accent); color: var(--accent-contrast); border-color: var(--accent); }
+.button-approve:hover { background: var(--accent); border-color: var(--accent); opacity: 0.88; }
+.button-danger { color: var(--muted); }
+.button-spinner { width: 13px; height: 13px; border-radius: 50%; border: 2px solid currentColor; border-right-color: transparent; animation: spin 0.7s linear infinite; flex-shrink: 0; }
 .spinning { width: 22px; height: 22px; animation: spin 2.4s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
 .run-error { display: flex; gap: 12px; align-items: flex-start; }

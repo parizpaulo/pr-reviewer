@@ -44,6 +44,31 @@ const state = {
 };
 
 const $ = (id) => document.getElementById(id);
+const SVG_NS = "http://www.w3.org/2000/svg";
+const ICON_PATHS = {
+  check: ["M20 6 9 17l-5-5"],
+  x: ["M18 6 6 18", "M6 6l12 12"],
+  undo: ["M9 14 4 9l5-5", "M4 9h10.5a5.5 5.5 0 0 1 0 11H11"],
+  send: ["M7 17 17 7", "M7 7h10v10"],
+};
+
+function icon(name) {
+  const svg = document.createElementNS(SVG_NS, "svg");
+  svg.setAttribute("viewBox", "0 0 24 24");
+  svg.setAttribute("aria-hidden", "true");
+  svg.classList.add("button-icon");
+  for (const d of ICON_PATHS[name]) {
+    const path = document.createElementNS(SVG_NS, "path");
+    path.setAttribute("d", d);
+    svg.append(path);
+  }
+  return svg;
+}
+
+function spinner() {
+  return h("span", { class: "button-spinner", "aria-hidden": "true" });
+}
+
 const SEVERITY_MASCOTS = { BLOQUEIA: "angry", AJUSTA: "pensive", "PRE-EXISTENTE": "disguised" };
 
 function mascot(name, extraClass = "") {
@@ -439,21 +464,21 @@ function renderFinding(finding) {
   const actions = [];
   if (finding.status === "pending") {
     actions.push(
-      h("button", { type: "button", class: "button button-small button-danger", onclick: () => setStatus(finding, "discarded", textarea, card) }, mascot("lying-face"), "Descartar"),
-      h("button", { type: "button", class: "button button-small", onclick: () => setStatus(finding, "approved", textarea, card) }, mascot("happy-face"), "Aprovar"),
+      h("button", { type: "button", class: "button button-small button-ghost button-danger", onclick: () => setStatus(finding, "discarded", textarea, card) }, icon("x"), "Descartar"),
+      h("button", { type: "button", class: "button button-small button-approve", onclick: () => setStatus(finding, "approved", textarea, card) }, icon("check"), "Aprovar"),
     );
   } else if (finding.status === "approved" || finding.status === "publishing") {
     actions.push(
-      h("button", { type: "button", class: "button button-small button-ghost", onclick: () => setStatus(finding, "pending", textarea, card) }, "Voltar para pendente"),
+      h("button", { type: "button", class: "button button-small button-ghost", onclick: () => setStatus(finding, "pending", textarea, card) }, icon("undo"), "Voltar para pendente"),
       h("button", {
         type: "button",
         class: "button button-small button-primary",
         disabled: finding.status === "publishing",
         onclick: () => openPublish(finding, textarea),
-      }, mascot("cowboy-face"), finding.status === "publishing" ? "Publicando" : "Publicar no PR"),
+      }, finding.status === "publishing" ? spinner() : icon("send"), finding.status === "publishing" ? "Publicando" : "Publicar no PR"),
     );
   } else if (finding.status === "discarded") {
-    actions.push(h("button", { type: "button", class: "button button-small button-ghost", onclick: () => setStatus(finding, "pending", textarea, card) }, "Reabrir"));
+    actions.push(h("button", { type: "button", class: "button button-small button-ghost", onclick: () => setStatus(finding, "pending", textarea, card) }, icon("undo"), "Reabrir"));
   }
 
   const postedUrl = safeGithubUrl(finding.posted_url);
@@ -540,7 +565,7 @@ async function openPublish(finding, textarea) {
   const location = finding.destination === "general" && finding.path ? `\`${finding.path}:${finding.line}\` — ` : "";
   $("modal-preview").textContent = `${location}${finding.body}`;
   $("modal-confirm").disabled = false;
-  $("modal-confirm").replaceChildren(mascot("cowboy-face"), "Publicar comentário");
+  $("modal-confirm").replaceChildren(icon("send"), "Publicar comentário");
   document.querySelector(".modal-mascot").src = "/static/icons/pleading.png";
   $("publish-modal").showModal();
 }
@@ -549,12 +574,11 @@ async function confirmPublish() {
   const finding = state.publishing;
   if (!finding) return;
   $("modal-confirm").disabled = true;
-  const rider = mascot("cowboy-face", "riding");
-  $("modal-confirm").replaceChildren(rider, "Publicando");
+  $("modal-confirm").replaceChildren(spinner(), "Publicando");
   try {
     const updated = await api("POST", `/api/findings/${finding.id}/publish`);
     Object.assign(finding, updated);
-    $("modal-confirm").replaceChildren(mascot("happy-face"), "Publicado");
+    $("modal-confirm").replaceChildren(icon("check"), "Publicado");
     await fx.celebratePublish(document.querySelector(".modal-mascot"));
     await new Promise((resolve) => setTimeout(resolve, 450));
     $("publish-modal").close();
@@ -564,7 +588,7 @@ async function confirmPublish() {
     loadHistory();
   } catch (error) {
     $("modal-confirm").disabled = false;
-    $("modal-confirm").replaceChildren(mascot("cowboy-face"), "Publicar comentário");
+    $("modal-confirm").replaceChildren(icon("send"), "Publicar comentário");
     toast(error.message, "error");
   } finally {
     state.publishing = null;

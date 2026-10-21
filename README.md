@@ -60,7 +60,7 @@ Animações com função, não enfeite:
 | Escolher modelo, esforço, tema | o indicador desliza com mola até a opção escolhida |
 | Aprovar | o mascote feliz carimba o card, que voa até o filtro "Aprovados", e o contador pula |
 | Descartar | o mascote mentiroso carimba o card, que tomba e cai |
-| Publicar | o cowboy cavalga no botão enquanto publica; o mascote do modal vira cowboy quando sai |
+| Publicar | o botão mostra um indicador de carregamento enquanto publica; o mascote do modal vira cowboy quando sai |
 | Review termina | anel verde no status e os findings entram em cascata |
 | Mascote da tela inicial | segue o cursor com o olhar; clicar troca o humor por um instante |
 | Logo | gira ao passar o mouse |
