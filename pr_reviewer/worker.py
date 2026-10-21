@@ -24,10 +24,11 @@ class JobFailed(RuntimeError):
 
 
 class Worker:
-    def __init__(self, config: Config, state: State, dry_run: bool = False):
+    def __init__(self, config: Config, state: State, dry_run: bool = False, force: bool = False):
         self.config = config
         self.state = state
         self.dry_run = dry_run
+        self.force = force
         self.runs_log = config.data_dir / "runs.jsonl"
 
     def run_next(self) -> bool:
@@ -78,7 +79,8 @@ class Worker:
         record["sha"] = head_sha
         self.state.set_job_head_sha(job.id, head_sha)
 
-        rejection = check_before_review(self.config, self.state, job.repo, pull, files, utc_now())
+        rejection = check_before_review(self.config, self.state, job.repo, pull, files, utc_now(),
+                                        force=self.force)
         if rejection:
             log.info("%s#%s: review pulado (%s)", job.repo, job.pr, rejection.code)
             return rejection

@@ -47,7 +47,7 @@ def run_daemon(config, state: State) -> None:
     log.info("pr-reviewer parado")
 
 
-def enqueue_manual(config, state: State, repo: str, pr: int, dry_run: bool) -> int:
+def enqueue_manual(config, state: State, repo: str, pr: int, dry_run: bool, force: bool) -> int:
     if config.repo(repo) is None:
         log.error("repo %s não está no config", repo)
         return 1
@@ -56,7 +56,7 @@ def enqueue_manual(config, state: State, repo: str, pr: int, dry_run: bool) -> i
         log.error("%s#%s já tem job na fila ou rodando", repo, pr)
         return 1
     job = state.claim_job(job_id)
-    Worker(config, state, dry_run=dry_run).process(job)
+    Worker(config, state, dry_run=dry_run, force=force).process(job)
     return 0
 
 
@@ -72,6 +72,8 @@ def main(argv: list[str] | None = None) -> int:
     enqueue.add_argument("repo")
     enqueue.add_argument("pr", type=int)
     enqueue.add_argument("--dry-run", action="store_true")
+    enqueue.add_argument("--force", action="store_true",
+                         help="ignora 1 review por SHA e cooldown (limite diário e tamanho continuam)")
     reset = commands.add_parser("reset-cursor", help="reinicia o cursor de poll para agora")
     reset.add_argument("repo", nargs="?")
     args = parser.parse_args(argv)
@@ -94,7 +96,7 @@ def main(argv: list[str] | None = None) -> int:
         summary["rate_limit"] = gh.api("rate_limit")["resources"]["core"]
         print(json.dumps(summary, ensure_ascii=False, indent=2))
     elif args.command == "enqueue":
-        return enqueue_manual(config, state, args.repo, args.pr, args.dry_run)
+        return enqueue_manual(config, state, args.repo, args.pr, args.dry_run, args.force)
     elif args.command == "reset-cursor":
         for repo in config.repos:
             if args.repo in (None, repo.name):

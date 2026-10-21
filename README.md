@@ -16,7 +16,7 @@ Só Python 3.12 stdlib, `gh` autenticado e Claude Code. Sem pip.
 cp config.example.toml config.toml        # ajuste allowlist, repos e limites
 python3 -m pr_reviewer status             # fila, reviews recentes, rate limit
 python3 -m pr_reviewer once --dry-run     # um ciclo de poll, só loga
-python3 -m pr_reviewer enqueue greenn-company/greenn-back 5467 --dry-run   # roda o Claude, salva payload em data/dry-run/
+python3 -m pr_reviewer enqueue greenn-company/greenn-back 5467 --dry-run [--force]   # roda o Claude, salva payload em data/dry-run/
 python3 -m pr_reviewer run                # daemon
 python3 -m unittest discover -s tests -t .
 ```

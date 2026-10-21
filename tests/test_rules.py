@@ -55,6 +55,12 @@ class CheckBeforeReviewTest(unittest.TestCase):
         self.assertEqual(rejection.code, "already_reviewed")
         self.assertEqual(rejection.reaction, REACTION_SUCCESS)
 
+    def test_force_ignores_sha_and_cooldown(self):
+        self.state.record_review("org/repo", 10, "abc1234", 1, 0, 1.0, None)
+        rejection = check_before_review(self.config, self.state, "org/repo", make_pull(),
+                                        make_files(), self.now, force=True)
+        self.assertIsNone(rejection)
+
     def test_new_sha_inside_cooldown_is_rejected(self):
         self.state.record_review("org/repo", 10, "old", 1, 0, 1.0, None)
         self.assertEqual(self.check(pull=make_pull(sha="new")).code, "cooldown")
