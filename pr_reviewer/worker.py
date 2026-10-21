@@ -6,12 +6,12 @@ from contextlib import contextmanager
 from pathlib import Path
 
 from . import gh, messages
-from .claude_runner import ClaudeError, Rereview, build_prompt, run_review
+from .claude_runner import ClaudeError, ClaudeResult, Rereview, build_prompt, run_review
 from .config import Config, RepoConfig
 from .diff import parse_pull_files
-from .review import body_only_payload, build_review, shorten
+from .review import UnsafeReview, body_only_payload, build_review, shorten
 from .rules import (REACTION_FAILURE, REACTION_SUCCESS, Rejection, check_before_review,
-                    is_ignored, reviewable_files)
+                    is_ignored, reviewable_files, start_of_local_day)
 from .selection import select_tier
 from .state import Job, State, to_iso, utc_now
 
@@ -21,7 +21,9 @@ MANUAL_COMMENT_ID = 0
 
 
 class JobFailed(RuntimeError):
-    pass
+    def __init__(self, message: str, public_reason: str = "erro interno"):
+        super().__init__(message)
+        self.public_reason = public_reason
 
 
 class Worker:
@@ -49,7 +51,7 @@ class Worker:
         try:
             outcome = self._review(job, record)
         except Exception as error:
-            reason = str(error) if isinstance(error, (JobFailed, ClaudeError)) else "erro interno"
+            reason = public_reason(error)
             log.exception("%s#%s: job %s falhou", job.repo, job.pr, job.id)
             self._reply(job, messages.failed(reason))
             self._finish_reaction(job, eyes_id, REACTION_FAILURE)
@@ -72,7 +74,8 @@ class Worker:
     def _review(self, job: Job, record: dict) -> Rejection | None:
         repo_config = self.config.repo(job.repo)
         if repo_config is None or not repo_config.local_path.is_dir():
-            raise JobFailed(messages.repo_not_configured(job.repo))
+            raise JobFailed(messages.repo_not_configured(job.repo),
+                            messages.repo_not_configured(job.repo))
 
         pull = gh.get_pull(job.repo, job.pr)
         files = gh.list_pull_files(job.repo, job.pr)
@@ -102,24 +105,22 @@ class Worker:
             choice = select_tier(self.config, job.repo, changes)
             record.update(tier=choice.tier.name, model=choice.tier.model, effort=choice.tier.effort,
                           tier_reasons=list(choice.reasons))
-            previous_comments = self._previous_comments(job) if rereview else []
-            prompt = build_prompt(job.pr, head_sha, pull["base"]["ref"], ignored,
-                                  rereview, previous_comments)
+            budget_rejection = self._check_projected_budget(choice.tier.max_budget_usd)
+            if budget_rejection:
+                return budget_rejection
             record["rereview_from"] = rereview.previous_sha if rereview else None
-            self.state.mark_claude_invoked(job.id)
-            log.info("%s#%s: rodando claude em %s (%s, tier %s: %s/%s, %s)", job.repo, job.pr,
-                     head_sha[:7],
-                     f"re-review desde {previous_sha[:7]}" if rereview else "review completo",
-                     choice.tier.name, choice.tier.model, choice.tier.effort, "; ".join(choice.reasons))
-            try:
-                result = run_review(self.config, choice.tier, cwd, prompt)
-            except ClaudeError as error:
-                self.state.set_job_cost(job.id, error.cost_usd)
-                record["cost_usd"] = error.cost_usd
-                raise
-            self.state.set_job_cost(job.id, result.cost_usd)
+            cache_path = self._cache_path(repo_config, job.pr, head_sha, previous_sha if rereview else None)
+            cached = None if self.force else _read_cache(cache_path)
+            if cached is not None:
+                log.info("%s#%s: reusando saída do claude já paga para %s", job.repo, job.pr, head_sha[:7])
+                result = cached
+                record["cached"] = True
+            else:
+                result = self._run_claude(job, record, repo_config, cwd, pull, head_sha, ignored,
+                                          rereview, choice, cache_path)
 
         report_path = self._save_report(repo_config, job, head_sha, result.output)
+
         plan = build_review(result.output, parse_pull_files(files), head_sha, self.config.ignore_globs)
         record.update(
             cost_usd=result.cost_usd, claude_s=round(result.duration_s, 1),
@@ -135,6 +136,43 @@ class Worker:
                                      plan.inline + plan.moved_to_body, result.duration_s,
                                      result.cost_usd)
         return None
+
+    def _run_claude(self, job: Job, record: dict, repo_config: RepoConfig, cwd: Path, pull: dict,
+                    head_sha: str, ignored: list[str], rereview: Rereview | None, choice,
+                    cache_path: Path) -> ClaudeResult:
+        previous_comments = self._previous_comments(job) if rereview else []
+        prompt = build_prompt(job.pr, head_sha, pull["base"]["ref"], ignored, rereview,
+                              previous_comments)
+        self.state.mark_claude_invoked(job.id)
+        log.info("%s#%s: rodando claude em %s (%s, tier %s: %s/%s, %s)", job.repo, job.pr,
+                 head_sha[:7],
+                 f"re-review desde {rereview.previous_sha[:7]}" if rereview else "review completo",
+                 choice.tier.name, choice.tier.model, choice.tier.effort, "; ".join(choice.reasons))
+        try:
+            result = run_review(self.config, choice.tier, cwd, prompt)
+        except ClaudeError as error:
+            self.state.set_job_cost(job.id, error.cost_usd)
+            record["cost_usd"] = error.cost_usd
+            raise
+        self.state.set_job_cost(job.id, result.cost_usd)
+        _write_cache(cache_path, result)
+        return result
+
+    def _check_projected_budget(self, tier_budget: float) -> Rejection | None:
+        daily_budget = self.config.limits.daily_budget_usd
+        if daily_budget is None:
+            return None
+        spent = self.state.cost_since(start_of_local_day(utc_now()))
+        if spent + tier_budget > daily_budget:
+            log.info("orçamento: gasto hoje US$ %.2f + teto do tier US$ %.2f > US$ %.2f",
+                     spent, tier_budget, daily_budget)
+            return Rejection("daily_budget", messages.daily_budget())
+        return None
+
+    def _cache_path(self, repo_config: RepoConfig, pr: int, head_sha: str,
+                    previous_sha: str | None) -> Path:
+        scope = f"since-{previous_sha[:7]}" if previous_sha else "full"
+        return self.config.data_dir / "cache" / f"{repo_config.slug}-{pr}-{head_sha}-{scope}.json"
 
     def _rereview(self, repo_config: RepoConfig, files: list[dict], previous_sha: str | None,
                   head_sha: str) -> Rereview | None:
@@ -243,6 +281,30 @@ def _git(repo_path: Path, *args: str) -> None:
                             capture_output=True, text=True, timeout=300)
     if result.returncode != 0:
         raise JobFailed(f"git {args[0]} falhou: {result.stderr.strip()[-200:]}")
+
+
+def public_reason(error: Exception) -> str:
+    if isinstance(error, ClaudeError):
+        return error.public_reason
+    if isinstance(error, UnsafeReview):
+        return "a saída parecia conter um segredo e foi bloqueada"
+    if isinstance(error, JobFailed):
+        return error.public_reason
+    return "erro interno"
+
+
+def _read_cache(path: Path) -> ClaudeResult | None:
+    try:
+        data = json.loads(path.read_text())
+    except (FileNotFoundError, json.JSONDecodeError):
+        return None
+    return ClaudeResult(data["output"], 0.0, 0.0, {"permission_denials": []})
+
+
+def _write_cache(path: Path, result: ClaudeResult) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps({"output": result.output, "cost_usd": result.cost_usd},
+                               ensure_ascii=False))
 
 
 def _is_ancestor(repo_path: Path, ancestor: str, descendant: str) -> bool:

@@ -2,7 +2,7 @@ import unittest
 
 from pr_reviewer import messages
 from pr_reviewer.diff import parse_patch, parse_pull_files
-from pr_reviewer.review import body_only_payload, build_review, shorten
+from pr_reviewer.review import UnsafeReview, body_only_payload, build_review, shorten
 
 PATCH = """@@ -10,4 +10,5 @@ class Foo
  context10
@@ -97,6 +97,31 @@ class BuildReviewTest(unittest.TestCase):
         payload = body_only_payload(plan)
         self.assertNotIn("comments", payload)
         self.assertIn("`a.php:11` — Pode dar null.", payload["body"])
+
+
+class SafetyTest(unittest.TestCase):
+    setUp = BuildReviewTest.setUp
+    build = BuildReviewTest.build
+
+    def test_secret_in_comment_blocks_review(self):
+        with self.assertRaises(UnsafeReview):
+            self.build([{"path": "a.php", "line": 11, "body": "chave sk-ant-" + "x" * 30}])
+
+    def test_secret_in_general_blocks_review(self):
+        with self.assertRaises(UnsafeReview):
+            self.build(general=["-----BEGIN RSA PRIVATE KEY-----"])
+
+    def test_mentions_are_neutralized_outside_code(self):
+        plan = self.build([{"path": "a.php", "line": 11, "body": "Fala com @dev1 sobre `@Inject`."}])
+        body = plan.payload["comments"][0]["body"]
+        self.assertIn("@\u200bdev1", body)
+        self.assertIn("`@Inject`", body)
+
+    def test_inline_comments_are_capped(self):
+        comments = [{"path": "a.php", "line": 11, "body": f"Achado {i}."} for i in range(30)]
+        plan = self.build(comments)
+        self.assertEqual(plan.inline, 25)
+        self.assertEqual(plan.moved_to_body, 5)
 
 
 class ShortenTest(unittest.TestCase):

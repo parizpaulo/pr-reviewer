@@ -1,3 +1,4 @@
+import itertools
 import tempfile
 import unittest
 from contextlib import contextmanager
@@ -37,7 +38,7 @@ class WorkerTest(unittest.TestCase):
         self.gh.GhError = GhError
         self.gh.get_pull.return_value = PULL
         self.gh.list_pull_files.return_value = FILES
-        self.gh.add_reaction.side_effect = [101, 102, 103]
+        self.gh.add_reaction.side_effect = itertools.count(101)
         self.gh.post_review.return_value = 555
         mock.patch.object(worker_module, "checkout", fake_checkout).start()
         self.run_review = mock.patch.object(worker_module, "run_review").start()
@@ -76,9 +77,10 @@ class WorkerTest(unittest.TestCase):
         self.assertIn("`src/a.php:2`", fallback["body"])
 
     def test_claude_failure_replies_and_marks_error(self):
-        self.run_review.side_effect = ClaudeError("claude passou de 25 min")
+        self.run_review.side_effect = ClaudeError("claude passou de 25 min", None,
+                                                  "estourou o tempo de 25 min")
         self.process()
-        self.assertIn("claude passou de 25 min", self.gh.post_issue_comment.call_args.args[2])
+        self.assertIn("estourou o tempo de 25 min", self.gh.post_issue_comment.call_args.args[2])
         self.assertEqual(self.reactions(), ["eyes", "confused"])
         self.assertEqual(self.state.summary()["jobs"], {"error": 1})
         self.assertFalse(self.state.has_review("org/repo", 10, "abc1234567"))
@@ -150,6 +152,37 @@ class WorkerTest(unittest.TestCase):
         job_id = self.state.enqueue_job("org/repo", 99, 1)
         self.state.mark_claude_invoked(job_id)
         self.state.set_job_cost(job_id, 10.0)
+        self.state.finish_job(job_id, "done")
+        self.process()
+        self.run_review.assert_not_called()
+        self.assertIn("Orçamento diário", self.gh.post_issue_comment.call_args.args[2])
+
+    def test_internal_error_details_stay_out_of_the_pull(self):
+        self.run_review.side_effect = ClaudeError("stderr com /home/x/.config e detalhes")
+        self.process()
+        reply = self.gh.post_issue_comment.call_args.args[2]
+        self.assertNotIn("/home/x", reply)
+        self.assertIn("erro interno", reply)
+
+    def test_output_with_secret_is_never_posted(self):
+        leaked = dict(OUTPUT, comments=[{"path": "src/a.php", "line": 2,
+                                         "body": "token: ghp_" + "a" * 36}])
+        self.run_review.return_value = ClaudeResult(leaked, 1.0, 1.0, {"permission_denials": []})
+        self.process()
+        self.gh.post_review.assert_not_called()
+        self.assertIn("segredo", self.gh.post_issue_comment.call_args.args[2])
+
+    def test_failed_post_reuses_paid_claude_output_on_retry(self):
+        self.gh.post_review.side_effect = [GhError(["api"], 1, "HTTP 502"), 600]
+        self.process(comment_id=1)
+        self.process(comment_id=2)
+        self.run_review.assert_called_once()
+        self.assertTrue(self.state.has_review("org/repo", 10, "abc1234567"))
+
+    def test_projected_cost_over_daily_budget_skips_claude(self):
+        job_id = self.state.enqueue_job("org/repo", 99, 1)
+        self.state.mark_claude_invoked(job_id)
+        self.state.set_job_cost(job_id, 9.5)
         self.state.finish_job(job_id, "done")
         self.process()
         self.run_review.assert_not_called()

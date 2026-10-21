@@ -1,4 +1,6 @@
 import json
+import os
+import signal
 import subprocess
 import time
 from dataclasses import dataclass
@@ -13,17 +15,33 @@ SCHEMA_PATH = PROJECT_ROOT / "schema" / "review.json"
 READ_ONLY_TOOLS = [
     "Read", "Glob", "Grep", "Skill",
     "Bash(git diff *)", "Bash(git log *)", "Bash(git show *)", "Bash(git merge-base *)",
-    "Bash(git rev-parse *)", "Bash(git grep *)", "Bash(git blame *)", "Bash(git status *)",
-    "Bash(git ls-files *)", "Bash(git fetch *)",
+    "Bash(git rev-parse *)", "Bash(git blame *)", "Bash(git status *)", "Bash(git ls-files *)",
     "Bash(gh pr view *)", "Bash(gh pr diff *)",
 ]
-BLOCKED_TOOLS = ["Edit", "Write", "NotebookEdit", "Agent", "WebFetch", "WebSearch"]
+SECRET_PATHS = [
+    "~/.ssh/**", "~/.gnupg/**", "~/.aws/**", "~/.config/gh/**", "~/.config/gcloud/**",
+    "~/.docker/**", "~/.kube/**", "~/.netrc", "~/.git-credentials", "~/.npmrc", "~/.pypirc",
+    "~/.claude.json", "~/.claude/.credentials.json", "~/.zsh_history", "~/.bash_history",
+    "**/.env", "**/.env.*", "**/*.pem", "**/*.key", "**/id_rsa*", "**/id_ed25519*",
+]
+UNSAFE_GIT_ARGS = [
+    "--output", "--no-index", "--contents", "--open-files-in-pager", "--ext-diff", "--textconv",
+    "--exec", "--upload-pack", "--receive-pack", "--config-env",
+]
+BLOCKED_TOOLS = [
+    "Edit", "Write", "NotebookEdit", "Agent", "WebFetch", "WebSearch",
+    *(f"Read({path})" for path in SECRET_PATHS),
+    *(f"Bash(git *{arg}*)" for arg in UNSAFE_GIT_ARGS),
+    "Bash(git * -O*)", "Bash(git -c *)",
+]
+MAX_PREVIOUS_COMMENTS = 40
 
 
 class ClaudeError(RuntimeError):
-    def __init__(self, message: str, cost_usd: float | None = None):
+    def __init__(self, message: str, cost_usd: float | None = None, public_reason: str = "erro interno"):
         super().__init__(message)
         self.cost_usd = cost_usd
+        self.public_reason = public_reason
 
 
 @dataclass(frozen=True)
@@ -57,7 +75,7 @@ def build_prompt(pr: int, head_sha: str, base_ref: str, ignored_files: list[str]
     previous = ""
     if previous_comments:
         previous = (PROMPTS_DIR / "previous_comments.md").read_text().replace(
-            "{previous_comments}", _bullets(list(previous_comments)))
+            "{previous_comments}", _bullets(list(previous_comments)[:MAX_PREVIOUS_COMMENTS]))
     return (
         PROMPT_PATH.read_text()
         .replace("{scope_section}", scope)
@@ -85,27 +103,41 @@ def build_command(config: Config, tier: Tier, prompt: str) -> list[str]:
     ]
 
 
+def _run_isolated(command: list[str], cwd: Path, timeout_s: int) -> tuple[int, str, str]:
+    process = subprocess.Popen(command, cwd=cwd, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                               stdin=subprocess.DEVNULL, text=True, start_new_session=True)
+    try:
+        stdout, stderr = process.communicate(timeout=timeout_s)
+    except subprocess.TimeoutExpired:
+        os.killpg(process.pid, signal.SIGKILL)
+        process.communicate()
+        raise
+    return process.returncode, stdout, stderr
+
+
 def run_review(config: Config, tier: Tier, cwd: Path, prompt: str) -> ClaudeResult:
     started = time.monotonic()
+    timeout_minutes = config.limits.claude_timeout_minutes
     try:
-        completed = subprocess.run(
-            build_command(config, tier, prompt), cwd=cwd, capture_output=True, text=True,
-            timeout=config.limits.claude_timeout_minutes * 60,
-        )
+        returncode, stdout, stderr = _run_isolated(
+            build_command(config, tier, prompt), cwd, timeout_minutes * 60)
     except subprocess.TimeoutExpired as error:
-        raise ClaudeError(f"claude passou de {config.limits.claude_timeout_minutes} min") from error
+        raise ClaudeError(f"claude passou de {timeout_minutes} min", None,
+                          f"estourou o tempo de {timeout_minutes} min") from error
     duration = time.monotonic() - started
 
     try:
-        raw = json.loads(completed.stdout)
+        raw = json.loads(stdout)
     except json.JSONDecodeError as error:
-        detail = (completed.stderr or completed.stdout).strip()[-300:]
-        raise ClaudeError(f"saída do claude não é JSON (exit {completed.returncode}): {detail}") from error
+        detail = (stderr or stdout).strip()[-300:]
+        raise ClaudeError(f"saída do claude não é JSON (exit {returncode}): {detail}") from error
 
     cost = raw.get("total_cost_usd")
     if raw.get("is_error") or raw.get("subtype") != "success":
+        public = ("estourou o orçamento do review" if "budget" in str(raw.get("subtype"))
+                  else "o Claude terminou com erro")
         raise ClaudeError(
-            f"claude terminou com {raw.get('subtype')}: {str(raw.get('result'))[:300]}", cost)
+            f"claude terminou com {raw.get('subtype')}: {str(raw.get('result'))[:300]}", cost, public)
 
     output = raw.get("structured_output")
     if not isinstance(output, dict) or not isinstance(output.get("comments"), list):

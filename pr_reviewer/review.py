@@ -4,8 +4,10 @@ from dataclasses import dataclass, field
 from . import messages
 from .diff import FileDiff
 from .rules import is_ignored
+from .security import find_secrets, neutralize_mentions
 
 MAX_TEXT_CHARS = 400
+MAX_INLINE_COMMENTS = 25
 SUGGESTION_BLOCK = re.compile(r"```suggestion\b.*?```", re.DOTALL)
 SENTENCE_END = re.compile(r"[.!?](?=\s|$)")
 
@@ -26,6 +28,12 @@ def split_suggestion(body: str) -> tuple[str, str]:
     return text, match.group(0)
 
 
+class UnsafeReview(RuntimeError):
+    def __init__(self, kinds: list[str]):
+        super().__init__(f"possível segredo na saída do claude: {', '.join(kinds)}")
+        self.kinds = kinds
+
+
 def shorten(text: str, limit: int = MAX_TEXT_CHARS) -> str:
     if len(text) <= limit:
         return text
@@ -39,15 +47,21 @@ def shorten(text: str, limit: int = MAX_TEXT_CHARS) -> str:
 def build_review(output: dict, diffs: dict[str, FileDiff], head_sha: str,
                  ignore_globs: tuple[str, ...]) -> ReviewPlan:
     plan = ReviewPlan(payload={})
+    texts = [*output.get("general", []), *(comment["body"] for comment in output.get("comments", []))]
+    secrets = find_secrets(texts)
+    if secrets:
+        raise UnsafeReview(secrets)
+
     inline_comments = []
-    body_items = [shorten(item.strip()) for item in output.get("general", []) if item.strip()]
+    body_items = [neutralize_mentions(shorten(item.strip()))
+                  for item in output.get("general", []) if item.strip()]
 
     for comment in output.get("comments", []):
         path = comment["path"]
         line = comment["line"]
         start_line = comment.get("start_line")
         text, suggestion = split_suggestion(comment["body"])
-        text = shorten(text)
+        text = neutralize_mentions(shorten(text))
 
         if is_ignored(path, ignore_globs):
             plan.dropped.append(f"{path}:{line} (arquivo ignorado)")
@@ -74,6 +88,12 @@ def build_review(output: dict, diffs: dict[str, FileDiff], head_sha: str,
         body = "\n\n".join(part for part in (text, suggestion) if part)
         if not body:
             plan.dropped.append(f"{path}:{line} (sugestão inválida sem texto)")
+            continue
+
+        if len(inline_comments) >= MAX_INLINE_COMMENTS:
+            if text:
+                body_items.append(f"`{path}:{line}` — {text}")
+                plan.moved_to_body += 1
             continue
 
         inline = {"path": path, "line": line, "side": "RIGHT", "body": body}

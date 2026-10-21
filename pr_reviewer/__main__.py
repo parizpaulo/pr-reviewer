@@ -1,4 +1,5 @@
 import argparse
+import fcntl
 import json
 import logging
 import signal
@@ -15,6 +16,18 @@ from .worker import MANUAL_COMMENT_ID, Worker
 log = logging.getLogger("pr_reviewer")
 
 WORKER_IDLE_SECONDS = 5
+LOCKED_COMMANDS = {"run", "once", "enqueue"}
+
+
+def acquire_process_lock(data_dir: Path):
+    data_dir.mkdir(parents=True, exist_ok=True)
+    handle = (data_dir / "pr-reviewer.lock").open("w")
+    try:
+        fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        handle.close()
+        return None
+    return handle
 
 
 def run_daemon(config, state: State) -> None:
@@ -81,6 +94,12 @@ def main(argv: list[str] | None = None) -> int:
     logging.basicConfig(level=logging.INFO, stream=sys.stderr,
                         format="%(asctime)s %(levelname)s %(threadName)s %(message)s")
     config = load_config(args.config)
+    if args.command in LOCKED_COMMANDS:
+        lock = acquire_process_lock(config.data_dir)
+        if lock is None:
+            log.error("outro pr_reviewer já está rodando (daemon?). Pare com "
+                      "`systemctl --user stop pr-reviewer` antes de rodar %s.", args.command)
+            return 1
     state = State(config.data_dir / "state.db")
 
     if args.command == "run":

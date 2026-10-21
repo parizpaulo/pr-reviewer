@@ -11,9 +11,12 @@ class GhError(RuntimeError):
 
 
 def _run(args: list[str], stdin: str | None = None) -> str:
-    result = subprocess.run(
-        ["gh", *args], input=stdin, capture_output=True, text=True, timeout=120
-    )
+    try:
+        result = subprocess.run(
+            ["gh", *args], input=stdin, capture_output=True, text=True, timeout=120
+        )
+    except subprocess.TimeoutExpired:
+        raise GhError(args, -1, "timeout de 120s") from None
     if result.returncode != 0:
         raise GhError(args, result.returncode, result.stderr)
     return result.stdout
@@ -29,14 +32,20 @@ def api(path: str, method: str = "GET", fields: dict[str, Any] | None = None,
         args += ["--input", "-"]
         stdin = json.dumps(body)
     output = _run(args, stdin)
-    return json.loads(output) if output.strip() else None
+    try:
+        return json.loads(output) if output.strip() else None
+    except json.JSONDecodeError:
+        raise GhError(args, 0, "resposta não é JSON") from None
 
 
 def api_paginated(path: str, fields: dict[str, Any] | None = None) -> list:
     args = ["api", "-X", "GET", path, "--paginate", "--slurp"]
     for key, value in (fields or {}).items():
         args += ["-f", f"{key}={value}"]
-    pages = json.loads(_run(args))
+    try:
+        pages = json.loads(_run(args))
+    except json.JSONDecodeError:
+        raise GhError(args, 0, "resposta não é JSON") from None
     return [item for page in pages for item in page]
 
 

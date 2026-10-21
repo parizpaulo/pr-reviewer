@@ -134,12 +134,31 @@ Antes de chamar o Claude, o daemon mede o que vai ser revisado (linhas e arquivo
 | Interrompido por restart | 😕 | "O review foi interrompido no meio" |
 | Fora da allowlist ou texto diferente | — | — |
 
+### Segurança e falhas
+
+| Regra | Comportamento | Onde |
+|---|---|---|
+| Ferramentas só de leitura | o Claude headless só tem `Read`, `Glob`, `Grep`, `Skill` e `git`/`gh` de leitura; `Edit`, `Write`, `Agent` e web bloqueados | `READ_ONLY_TOOLS`, `BLOCKED_TOOLS` |
+| Arquivos sensíveis | leitura negada em `~/.ssh`, `~/.config/gh`, `~/.aws`, credenciais do Claude, históricos de shell, `.env`, chaves | `SECRET_PATHS` |
+| Flags perigosas do git | `--output`, `--no-index`, `--contents`, `-O`, `--ext-diff`, `-c` e afins negadas (escrevem arquivo, leem fora do repo ou executam comando) | `UNSAFE_GIT_ARGS` |
+| Prompt injection | o prompt manda tratar código, corpo do PR e comentários como dados, não instruções | `prompts/review.md` |
+| Segredo na saída | token GitHub/Anthropic/AWS/Slack, chave privada, JWT ou campo de credencial na saída: nada é postado e o job vira erro | `pr_reviewer/security.py` |
+| Menções | `@usuario` no texto vira `@\u200busuario` para não notificar ninguém | `pr_reviewer/security.py` |
+| Teto de comentários | no máximo 25 inline por review; o excedente vai para o corpo | `MAX_INLINE_COMMENTS` |
+| Erro no PR | a resposta no PR só diz o motivo genérico (tempo, orçamento, segredo, erro interno); detalhe fica no log | `public_reason` |
+| Orçamento previsto | não roda se gasto do dia + teto do tier passar de `limits.daily_budget_usd` | `worker.py` |
+| Saída já paga | a saída do Claude fica em `data/cache/` por commit; se o post falhar, o próximo pedido reusa sem pagar de novo | `worker.py` |
+| Timeout | estourou `limits.claude_timeout_minutes`: mata o Claude e todos os subprocessos | `claude_runner.py` |
+| Um processo por vez | trava em `data/pr-reviewer.lock`; `run`, `once` e `enqueue` recusam rodar com outro ativo | `__main__.py` |
+| Poll resiliente | comentário malformado ou usuário apagado é pulado sem travar o cursor; timeout do `gh` vira erro tratado | `poller.py`, `gh.py` |
+
 ## Arquivos em `data/`
 
 - `state.db`: cursores, comentários processados, fila, reviews feitos
 - `runs.jsonl`: uma linha por execução (PR, SHA, tier, modelo, duração, custo, comentários, erros)
 - `reports/<repo>-<pr>-<sha>-job<id>.md|.json`: relatório completo da skill, para auditar falso positivo
 - `worktrees/`: checkouts temporários, removidos ao fim de cada job
+- `cache/`: saída do Claude por commit, reusada se o post falhar
 
 ## Claude headless
 

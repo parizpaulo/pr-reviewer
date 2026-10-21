@@ -27,6 +27,10 @@ class Classification:
     pr: int | None = None
 
 
+def comment_author(comment: dict) -> str:
+    return (comment.get("user") or {}).get("login") or ""
+
+
 def classify_comment(comment: dict, config: Config) -> Classification:
     match = PULL_URL.search(comment.get("html_url", ""))
     if not match:
@@ -34,15 +38,16 @@ def classify_comment(comment: dict, config: Config) -> Classification:
     pr = int(match.group(1))
     if (comment.get("body") or "").strip().lower() != config.trigger.lower():
         return Classification(Verdict.NOT_COMMAND, pr)
-    if comment["user"]["login"].lower() not in config.allowlist:
+    if comment_author(comment).lower() not in config.allowlist:
         return Classification(Verdict.NOT_ALLOWED, pr)
     return Classification(Verdict.TRIGGER, pr)
 
 
 def next_cursor(current: str, comments: list[dict]) -> str:
-    if not comments:
+    stamps = [comment["updated_at"] for comment in comments if comment.get("updated_at")]
+    if not stamps:
         return current
-    newest = max(from_iso(comment["updated_at"]) for comment in comments)
+    newest = max(from_iso(stamp) for stamp in stamps)
     return max(current, to_iso(newest - CURSOR_OVERLAP))
 
 
@@ -57,16 +62,21 @@ def poll_repo(repo: str, config: Config, state: State, dry_run: bool = False) ->
     comments = gh.list_issue_comments(repo, since)
     enqueued = []
     for comment in comments:
-        classification = classify_comment(comment, config)
+        try:
+            classification = classify_comment(comment, config)
+        except (KeyError, TypeError, ValueError) as error:
+            log.warning("%s: comentário %s ignorado (formato inesperado: %s)",
+                        repo, comment.get("id"), error)
+            continue
         if classification.verdict is not Verdict.TRIGGER:
             if classification.verdict is Verdict.NOT_ALLOWED:
                 log.info("%s#%s: comando de %s ignorado (fora da allowlist)",
-                         repo, classification.pr, comment["user"]["login"])
+                         repo, classification.pr, comment_author(comment))
             continue
         if state.is_comment_processed(comment["id"]):
             continue
 
-        user = comment["user"]["login"]
+        user = comment_author(comment)
         if dry_run:
             log.info("[dry-run] %s#%s: enfileiraria comentário %s de %s",
                      repo, classification.pr, comment["id"], user)
