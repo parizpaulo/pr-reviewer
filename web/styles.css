@@ -731,6 +731,8 @@ textarea[readonly] { border-color: var(--border); color: var(--muted); resize: n
 .outcome-badge::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
 .outcome-badge[data-tone="useful"] { background: color-mix(in srgb, var(--ready) 14%, transparent); color: var(--ready); }
 .outcome-badge[data-tone="rejected"] { background: color-mix(in srgb, var(--error) 12%, transparent); color: var(--error); }
+.outcome-badge[data-tone="ignored"] { background: color-mix(in srgb, var(--building) 14%, transparent); color: var(--building); }
+.data-table td.signals { white-space: normal; max-width: 360px; }
 
 .ranking-row.compact { grid-template-columns: minmax(0, 1fr) auto; align-items: center; }
 .error-row > span:first-child { display: flex; flex-direction: column; gap: 2px; min-width: 0; }

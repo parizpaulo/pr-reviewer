@@ -95,14 +95,15 @@ def usage(store: UiStore, github_user: str, start: str | None, end: str | None) 
 
 
 def _quality_group(rows: list[dict], key: str, labels: dict | None = None) -> list[dict]:
-    groups: dict[str, dict] = defaultdict(lambda: {"posted": 0, "useful": 0, "rejected": 0, "no_signal": 0})
+    groups: dict[str, dict] = defaultdict(lambda: {"posted": 0, "useful": 0, "rejected": 0, "ignored": 0,
+                                                    "pending": 0})
     for row in rows:
         name = row[key] or "sem informação"
         groups[(labels or {}).get(name, name)][row["outcome"]] += 1
         groups[(labels or {}).get(name, name)]["posted"] += 1
     result = []
     for name, group in groups.items():
-        judged = group["useful"] + group["rejected"]
+        judged = group["useful"] + group["rejected"] + group["ignored"]
         result.append({"name": name, **group,
                        "precision": round(group["useful"] / judged, 3) if judged else None,
                        "action_rate": round(group["useful"] / group["posted"], 3) if group["posted"] else None})
@@ -124,8 +125,8 @@ def quality(store: UiStore, start: str | None, end: str | None) -> dict:
     last_check = store.query("SELECT MAX(checked_at) AS last FROM posted_comments")[0]["last"]
     totals = _quality_group(rows, "kind", {"review": "todos", "issue": "todos"})
     return {
-        "totals": totals[0] if totals else {"posted": 0, "useful": 0, "rejected": 0, "no_signal": 0,
-                                            "precision": None, "action_rate": None},
+        "totals": totals[0] if totals else {"posted": 0, "useful": 0, "rejected": 0, "ignored": 0,
+                                            "pending": 0, "precision": None, "action_rate": None},
         "by_skill": _quality_group(rows, "skill", {"ambas": "as duas skills"}),
         "by_severity": _quality_group(rows, "severity"),
         "by_model": _quality_group(rows, "model"),

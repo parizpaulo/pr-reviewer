@@ -49,7 +49,7 @@ Cole o link do PR, ajuste modelo, esforço e teto (vêm pré-preenchidos com o t
 | Tokens | cada review guarda entrada, saída, cache lido e cache gravado (somados de todos os modelos usados); o total aparece no cabeçalho do review, com o detalhe ao passar o mouse |
 | Aba Histórico | une os reviews automáticos (`@parizpaulo review`) e os da interface; filtra por período (hoje, 7, 30, 90 dias ou datas) e por origem; mostra quem pediu, modelo, comentários, tokens e custo |
 | Aba Uso | no período escolhido: totais, devs que mais pedem review, projetos mais revisados e gasto por modelo (reviews, tokens e custo médio por review, para calibrar os tiers) |
-| Aba Qualidade | taxa de acerto dos comentários publicados (útil = thread resolvida, 👍 de alguém do time ou código alterado perto da linha; rejeitado = só 👎), por skill, severidade, modelo e origem, mais os descartes da curadoria na interface |
+| Aba Qualidade | taxa de acerto dos comentários publicados (acerto = código corrigido ou dev acatou na thread; erro = dev contestou ou PR fechou sem correção nem resposta), por skill, severidade, modelo e origem, mais os descartes da curadoria na interface |
 | Aba Daemon | serviço, último poll, fila, review rodando, erros recentes, limites e gasto do dia, login do `gh`; botão de pausar e retomar; alertas aparecem no topo de todas as abas e na bolinha do menu |
 | Resumo semanal | toda segunda depois das 8h o daemon gera o resumo da semana anterior, manda notificação do sistema e guarda na aba Uso; dá para gerar na hora |
 | Configurações | engrenagem no topo: tema (sistema, claro, escuro), cor principal (presets ou qualquer cor); fica salvo no navegador |
@@ -199,7 +199,17 @@ Antes de chamar o Claude, o daemon mede o que vai ser revisado (linhas e arquivo
 
 ## Sinais de qualidade
 
-A cada 30 min o daemon lê, para cada comentário publicado nos últimos 21 dias em PR aberto: reações (ignorando as suas), se a thread foi resolvida (GraphQL) e se o código a até 3 linhas mudou desde o commit revisado (`git diff` no clone local). PR fechado ou comentário com mais de 21 dias para de ser acompanhado. Os dados ficam em `posted_comments` no `state.db`.
+A cada 30 min o daemon acompanha cada comentário publicado nos últimos 21 dias em PR aberto:
+
+| Sinal | Como é lido |
+|---|---|
+| Correção perto da linha | `git diff` no clone local entre o commit revisado e o atual, a até 3 linhas do ponto comentado |
+| Correção em arquivo citado | algum arquivo citado no comentário (ex.: o teste pedido) mudou depois do review |
+| Resposta na thread | respostas de outras pessoas são classificadas por um haiku (acatou, contestou ou neutro), em lote, com teto de US$ 0,30 por coleta; o texto é tratado como dado |
+| Thread resolvida | só informativo; resolver sem mudar o trecho não conta como acerto |
+| PR fechado | encerra o acompanhamento; comentário sem correção nem resposta vira "ignorado" |
+
+Os dados ficam em `posted_comments` no `state.db`.
 
 ## Arquivos em `data/`
 

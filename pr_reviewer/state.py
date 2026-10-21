@@ -64,7 +64,11 @@ CREATE TABLE IF NOT EXISTS posted_comments (
     resolved INTEGER NOT NULL DEFAULT 0,
     code_changed INTEGER NOT NULL DEFAULT 0,
     checked_at TEXT,
-    final INTEGER NOT NULL DEFAULT 0
+    final INTEGER NOT NULL DEFAULT 0,
+    body TEXT,
+    reply_text TEXT,
+    reply_verdict TEXT,
+    reply_reason TEXT
 );
 CREATE INDEX IF NOT EXISTS posted_comments_open ON posted_comments (final, repo, pr);
 CREATE TABLE IF NOT EXISTS reviews (
@@ -145,6 +149,10 @@ class State:
                 self._conn.execute(f"ALTER TABLE reviews ADD COLUMN {name} {REVIEW_EXTRA_COLUMNS[name]}")
             if missing:
                 self._conn.execute(BACKFILL_REQUESTER)
+            posted_columns = {row["name"] for row in self._conn.execute("PRAGMA table_info(posted_comments)")}
+            for name in ("body", "reply_text", "reply_verdict", "reply_reason"):
+                if name not in posted_columns:
+                    self._conn.execute(f"ALTER TABLE posted_comments ADD COLUMN {name} TEXT")
 
     def _execute(self, sql: str, params: tuple = ()) -> sqlite3.Cursor:
         with self._lock:

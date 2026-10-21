@@ -46,10 +46,12 @@ function presetRange(preset) {
 
 const SEVERITY_LABELS = { BLOQUEIA: "Bloqueia", AJUSTA: "Ajusta", "PRE-EXISTENTE": "Pré-existente" };
 const OUTCOMES = {
-  useful: { label: "Útil", tone: "useful" },
-  rejected: { label: "Rejeitado", tone: "rejected" },
-  no_signal: { label: "Sem sinal", tone: "none" },
+  useful: { label: "Acerto", tone: "useful" },
+  rejected: { label: "Contestado", tone: "rejected" },
+  ignored: { label: "Ignorado", tone: "ignored" },
+  pending: { label: "Aguardando", tone: "none" },
 };
+const VERDICTS = { accepted: "dev acatou", contested: "dev contestou", neutral: "dev respondeu" };
 const percent = (value) => (value === null || value === undefined ? "—" : `${Math.round(value * 100)}%`);
 
 export function createInsights({ api, h, renderSegmented, toast, openReview, money, renderMarkdown }) {
@@ -211,13 +213,14 @@ export function createInsights({ api, h, renderSegmented, toast, openReview, mon
       items.length
         ? h("table", { class: "mini-table" },
           h("thead", {}, h("tr", {}, h("th", {}, ""), h("th", { class: "num" }, "Total"),
-            h("th", { class: "num" }, "Úteis"), h("th", { class: "num" }, "Rejeitados"), h("th", { class: "num" }, "Acerto"))),
+            h("th", { class: "num" }, "Acertos"), h("th", { class: "num" }, "Contest."), h("th", { class: "num" }, "Ignor."), h("th", { class: "num" }, "Taxa"))),
           h("tbody", {}, items.map((item) => h("tr", {},
             h("td", {}, SEVERITY_LABELS[item.name] || item.name),
             h("td", { class: "num" }, item.posted),
             h("td", { class: "num" }, item.useful),
             h("td", { class: "num" }, item.rejected),
-            h("td", { class: "num", title: `${item.no_signal} sem sinal` }, percent(item.precision))))))
+            h("td", { class: "num" }, item.ignored),
+            h("td", { class: "num", title: `${item.pending} aguardando` }, percent(item.precision))))))
         : h("p", { class: "ranking-empty" }, "Nenhum comentário publicado nesse período."));
   }
 
@@ -234,11 +237,12 @@ export function createInsights({ api, h, renderSegmented, toast, openReview, mon
     document.getElementById("quality-checked").textContent = report.last_checked_at
       ? `Sinais lidos em ${dateTime.format(new Date(report.last_checked_at))}` : "Sinais ainda não lidos";
     document.getElementById("quality-stats").replaceChildren(
-      stat("Taxa de acerto", percent(totals.precision), "Úteis divididos por úteis mais rejeitados"),
+      stat("Taxa de acerto", percent(totals.precision), "Acertos divididos por acertos, contestados e ignorados"),
       stat("Publicados", whole.format(totals.posted)),
-      stat("Úteis", whole.format(totals.useful)),
-      stat("Rejeitados", whole.format(totals.rejected)),
-      stat("Sem sinal", whole.format(totals.no_signal), "Ninguém resolveu, reagiu ou mexeu no código ainda"),
+      stat("Corrigidos ou acatados", whole.format(totals.useful)),
+      stat("Contestados", whole.format(totals.rejected)),
+      stat("Ignorados", whole.format(totals.ignored), "PR fechou sem correção nem resposta"),
+      stat("Aguardando", whole.format(totals.pending), "PR ainda aberto, sem correção nem resposta"),
       stat("Descartados na curadoria", curation.generated ? `${curation.discarded}/${curation.generated}` : "—",
         "Findings da interface que você descartou antes de publicar"),
     );
@@ -256,10 +260,9 @@ export function createInsights({ api, h, renderSegmented, toast, openReview, mon
     body.replaceChildren(...report.comments.map((row) => {
       const outcome = OUTCOMES[row.outcome];
       const signals = [
-        row.resolved ? "thread resolvida" : null,
-        row.code_changed ? "código mudou" : null,
-        row.up ? `👍 ${row.up}` : null,
-        row.down ? `👎 ${row.down}` : null,
+        row.code_changed ? "código corrigido perto da linha" : null,
+        row.reply_verdict ? `${VERDICTS[row.reply_verdict]}: ${row.reply_reason || ""}`.trim() : null,
+        row.resolved && !row.code_changed ? "thread resolvida sem mudar o trecho" : null,
       ].filter(Boolean);
       const prUrl = `https://github.com/${row.repo}/pull/${row.pr}`;
       return h("tr", {},
@@ -267,7 +270,7 @@ export function createInsights({ api, h, renderSegmented, toast, openReview, mon
         h("td", { class: "mono muted" }, row.path ? `${row.path.split("/").pop()}:${row.line ?? "—"}` : "comentário geral"),
         h("td", {}, SEVERITY_LABELS[row.severity] || "—"),
         h("td", {}, h("span", { class: "outcome-badge", "data-tone": outcome.tone }, outcome.label)),
-        h("td", { class: "muted" }, signals.join(", ") || "—"));
+        h("td", { class: "muted signals", title: row.reply_text || null }, signals.join("; ") || "—"));
     }));
   }
 

@@ -56,8 +56,9 @@ def build(store, github_user: str, monday: date, sunday: date) -> tuple[str, dic
         f"{totals['ui']} pela interface), {_delta(totals['reviews'], before['reviews'])}.",
         f"- **Custo:** {_money(totals['cost_usd'])}, {_delta(totals['cost_usd'], before['cost_usd'])}.",
         f"- **Tokens:** {totals['tokens']:,}".replace(",", ".") + ".",
-        f"- **Comentários publicados:** {hits['posted']}; úteis {hits['useful']}, rejeitados {hits['rejected']}, "
-        f"sem sinal {hits['no_signal']}. Taxa de acerto {_percent(hits['precision'])}.",
+        f"- **Comentários publicados:** {hits['posted']}; corrigidos ou acatados {hits['useful']}, "
+        f"contestados {hits['rejected']}, ignorados {hits['ignored']}, aguardando {hits['pending']}. "
+        f"Taxa de acerto {_percent(hits['precision'])}.",
     ]
     if quality["curation"]["generated"]:
         lines.append(f"- **Curadoria na interface:** {quality['curation']['discarded']} de "
