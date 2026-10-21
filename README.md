@@ -46,6 +46,21 @@ Cole o link do PR, ajuste modelo, esforço e teto (vêm pré-preenchidos com o t
 | Mesmas proteções do Claude | ferramentas só de leitura, `SECRET_PATHS`, `UNSAFE_GIT_ARGS`, worktree próprio (`data/worktrees/ui-*`) |
 | Acesso local | servidor só em `127.0.0.1`, token por sessão no header `X-PR-Reviewer-Token`, checagem de `Host`/`Origin` e CSP; outro site aberto no navegador não consegue disparar review nem publicar |
 | Histórico | reviews e findings ficam nas tabelas `ui_reviews`/`ui_findings` do `state.db`; review interrompido por restart vira erro |
+| Configurações | engrenagem no topo: tema (sistema, claro, escuro), cor principal (presets ou qualquer cor) e animações (sistema, ligadas, desligadas); fica salvo no navegador |
+| Animações | [Motion](https://motion.dev) 11.11.13 vendorizado em `web/vendor/` (MIT, sem CDN); "Sistema" respeita `prefers-reduced-motion` |
+
+Animações com função, não enfeite:
+
+| Momento | O que acontece |
+|---|---|
+| Trocar o tema | o novo tema se espalha em círculo a partir do botão clicado (View Transitions) |
+| Escolher modelo, esforço, tema | o indicador desliza com mola até a opção escolhida |
+| Aprovar | o mascote feliz carimba o card, que voa até o filtro "Aprovados", e o contador pula |
+| Descartar | o mascote mentiroso carimba o card, que tomba e cai |
+| Publicar | o cowboy cavalga no botão enquanto publica; o mascote do modal vira cowboy quando sai |
+| Review termina | anel verde no status e os findings entram em cascata |
+| Mascote da tela inicial | segue o cursor com o olhar; clicar troca o humor por um instante |
+| Logo | gira ao passar o mouse |
 
 ## Rodar em background
 

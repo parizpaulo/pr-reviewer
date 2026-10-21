@@ -14,7 +14,15 @@ from .service import ReviewService, UiError
 log = logging.getLogger(__name__)
 
 WEB_DIR = PROJECT_ROOT / "web"
-STATIC_FILES = {"styles.css": "text/css; charset=utf-8", "app.js": "text/javascript; charset=utf-8"}
+JS = "text/javascript; charset=utf-8"
+STATIC_FILES = {
+    "styles.css": "text/css; charset=utf-8",
+    "app.js": JS,
+    "fx.js": JS,
+    "settings.js": JS,
+    "theme-boot.js": JS,
+    "vendor/motion.js": JS,
+}
 MAX_BODY_BYTES = 64 * 1024
 TOKEN_HEADER = "X-PR-Reviewer-Token"
 CONTENT_SECURITY_POLICY = (

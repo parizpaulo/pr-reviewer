@@ -1,3 +1,6 @@
+import * as fx from "./fx.js";
+import { ACCENTS, MOTIONS, THEMES, init as initSettings, settings, update as updateSettings } from "./settings.js";
+
 const TOKEN = document.querySelector('meta[name="pr-reviewer-token"]').content;
 const PULL_LINK = /^https?:\/\/github\.com\/[\w.-]+\/[\w.-]+\/pull\/\d+/;
 const GITHUB_URL = /^https:\/\/github\.com\//;
@@ -35,6 +38,8 @@ const state = {
   pollTimer: null,
   tickTimer: null,
   publishing: null,
+  dealtReviewId: null,
+  lastPhase: null,
 };
 
 const $ = (id) => document.getElementById(id);
@@ -77,6 +82,7 @@ function toast(message, kind = "info") {
   node.replaceChildren(kind === "error" ? mascot("stressed-face") : mascot("happy-face"), message);
   node.dataset.kind = kind;
   node.hidden = false;
+  fx.toastIn(node);
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => { node.hidden = true; }, kind === "error" ? 6000 : 3000);
 }
@@ -104,24 +110,32 @@ function safeGithubUrl(url) {
   return url && GITHUB_URL.test(url) ? url : null;
 }
 
-function renderSegmented(containerId, values, labels, selected, suggested, onPick) {
+function renderSegmented(containerId, options, selected, suggested, onPick) {
   const container = $(containerId);
-  container.replaceChildren(...values.map((value) => h("button", {
+  const indicator = container.querySelector(".segment-indicator") || h("span", { class: "segment-indicator", "aria-hidden": "true" });
+  const firstRender = !container.querySelector(".segment");
+  const buttons = options.map(({ value, label }) => h("button", {
     type: "button",
     role: "radio",
     class: `segment${suggested === value ? " is-suggested" : ""}`,
     "aria-checked": String(value === selected),
     title: suggested === value ? "Sugerido para este PR" : null,
-    onclick: () => onPick(value),
-  }, labels[value] || value)));
+    onclick: (event) => onPick(value, event),
+  }, label));
+  container.replaceChildren(indicator, ...buttons);
+  fx.moveIndicator(container, indicator, buttons.find((button) => button.getAttribute("aria-checked") === "true"), firstRender);
+}
+
+function asOptions(values, labels) {
+  return values.map((value) => ({ value, label: labels[value] || value }));
 }
 
 function renderLauncher() {
   const { options } = state;
   if (!options) return;
-  renderSegmented("model-options", options.models, MODEL_LABELS, state.model, state.suggested?.model,
+  renderSegmented("model-options", asOptions(options.models, MODEL_LABELS), state.model, state.suggested?.model,
     (value) => { state.model = value; renderLauncher(); });
-  renderSegmented("effort-options", options.efforts, EFFORT_LABELS, state.effort, state.suggested?.effort,
+  renderSegmented("effort-options", asOptions(options.efforts, EFFORT_LABELS), state.effort, state.suggested?.effort,
     (value) => { state.effort = value; renderLauncher(); });
   $("budget").max = options.max_budget_usd;
   const running = state.review && ["queued", "running"].includes(state.review.status);
@@ -262,6 +276,7 @@ async function refreshReview() {
   if (["queued", "running"].includes(state.review.status)) {
     state.pollTimer = setTimeout(refreshReview, POLL_MS);
   } else if (state.wasRunning) {
+    if (state.review.status === "done") fx.ripple($("run-dot"));
     loadHistory();
     toast(state.review.status === "done"
       ? `Review pronto: ${state.review.findings.length} findings para você avaliar`
@@ -313,10 +328,13 @@ function renderProgress() {
   }
   const activeIndex = Math.max(0, PHASES.findIndex((phase) => phase.key === review.phase));
   const elapsed = h("span", { class: "elapsed" }, duration(elapsedSince(review.created_at)));
-  node.replaceChildren(mascot("spiral", "spinning"), ...PHASES.map((phase, index) => h("span", {
+  const steps = PHASES.map((phase, index) => h("span", {
     class: `step${index < activeIndex ? " is-done" : ""}${index === activeIndex ? " is-active" : ""}`,
-  }, phase.label)), elapsed);
+  }, phase.label));
+  node.replaceChildren(mascot("spiral", "spinning"), ...steps, elapsed);
   node.hidden = false;
+  if (state.lastPhase !== review.phase) fx.phasePop(steps[activeIndex]);
+  state.lastPhase = review.phase;
   state.tickTimer = setInterval(() => { elapsed.textContent = duration(elapsedSince(review.created_at)); }, 1000);
 }
 
@@ -331,8 +349,9 @@ function renderFilters() {
     type: "button",
     role: "tab",
     class: "filter",
+    "data-key": key,
     "aria-selected": String(state.statusFilter === key),
-    onclick: () => { state.statusFilter = key; renderFilters(); renderFindings(); },
+    onclick: () => { state.statusFilter = key; renderFilters(); renderFindings(true); },
   }, label, h("span", { class: "count" }, counts[key]))));
 }
 
@@ -343,24 +362,36 @@ function visibleFindings() {
     && (!state.sourceFilter || finding.source === state.sourceFilter));
 }
 
+function allTriaged() {
+  const { review } = state;
+  return state.statusFilter === "pending" && review.status === "done" && review.findings.length
+    && !review.findings.some((finding) => finding.status === "pending")
+    && !state.severityFilter && !state.sourceFilter;
+}
+
 function emptyMessage() {
   const { review } = state;
   if (["queued", "running"].includes(review.status)) return "Os findings aparecem aqui quando o review terminar.";
   if (review.status === "error") return "Sem findings: o review não terminou.";
   if (!review.findings.length) return "Nenhum finding. As duas skills não encontraram nada para apontar neste PR.";
+  if (allTriaged()) return "Tudo triado. Nenhum finding esperando decisão.";
   const labels = { pending: "pendente", approved: "aprovado", discarded: "descartado", posted: "publicado" };
   return `Nenhum finding ${labels[state.statusFilter]} com esses filtros.`;
 }
 
-function renderFindings() {
+function renderFindings(deal = false) {
   const list = $("findings");
   const findings = visibleFindings();
+  const firstLook = state.review.status === "done" && state.dealtReviewId !== state.review.id && state.review.findings.length;
+  if (firstLook) state.dealtReviewId = state.review.id;
   if (!findings.length) {
-    const cleanRun = state.review.status === "done" && !state.review.findings.length;
+    const cleanRun = state.review.status === "done" && (!state.review.findings.length || allTriaged());
     list.replaceChildren(h("li", { class: "findings-empty" }, cleanRun ? mascot("happy") : null, emptyMessage()));
     return;
   }
-  list.replaceChildren(...findings.map(renderFinding));
+  const cards = findings.map(renderFinding);
+  list.replaceChildren(...cards);
+  if (deal || firstLook) fx.dealIn(cards);
 }
 
 function suggestionOf(body) {
@@ -395,12 +426,12 @@ function renderFinding(finding) {
   const actions = [];
   if (finding.status === "pending") {
     actions.push(
-      h("button", { type: "button", class: "button button-small button-danger", onclick: () => setStatus(finding, "discarded", textarea) }, mascot("lying-face"), "Descartar"),
-      h("button", { type: "button", class: "button button-small", onclick: () => setStatus(finding, "approved", textarea) }, mascot("happy-face"), "Aprovar"),
+      h("button", { type: "button", class: "button button-small button-danger", onclick: () => setStatus(finding, "discarded", textarea, card) }, mascot("lying-face"), "Descartar"),
+      h("button", { type: "button", class: "button button-small", onclick: () => setStatus(finding, "approved", textarea, card) }, mascot("happy-face"), "Aprovar"),
     );
   } else if (finding.status === "approved" || finding.status === "publishing") {
     actions.push(
-      h("button", { type: "button", class: "button button-small button-ghost", onclick: () => setStatus(finding, "pending", textarea) }, "Voltar para pendente"),
+      h("button", { type: "button", class: "button button-small button-ghost", onclick: () => setStatus(finding, "pending", textarea, card) }, "Voltar para pendente"),
       h("button", {
         type: "button",
         class: "button button-small button-primary",
@@ -409,12 +440,12 @@ function renderFinding(finding) {
       }, mascot("cowboy-face"), finding.status === "publishing" ? "Publicando" : "Publicar no PR"),
     );
   } else if (finding.status === "discarded") {
-    actions.push(h("button", { type: "button", class: "button button-small button-ghost", onclick: () => setStatus(finding, "pending", textarea) }, "Reabrir"));
+    actions.push(h("button", { type: "button", class: "button button-small button-ghost", onclick: () => setStatus(finding, "pending", textarea, card) }, "Reabrir"));
   }
 
   const postedUrl = safeGithubUrl(finding.posted_url);
   const diffUrl = safeGithubUrl(finding.diff_url);
-  return h("li", { class: "finding", "data-status": finding.status },
+  const card = h("li", { class: "finding", "data-status": finding.status },
     h("div", { class: "finding-head" },
       h("span", { class: "severity", "data-severity": finding.severity || "" },
         SEVERITY_MASCOTS[finding.severity] ? mascot(`${SEVERITY_MASCOTS[finding.severity]}-face`) : null,
@@ -432,6 +463,7 @@ function renderFinding(finding) {
         : charCount,
       saveState,
       actions));
+  return card;
 }
 
 async function saveBody(finding, textarea, saveState) {
@@ -452,19 +484,31 @@ async function saveBody(finding, textarea, saveState) {
   }
 }
 
-async function setStatus(finding, status, textarea) {
+function filterPill(key) {
+  return document.querySelector(`#status-filters [data-key="${key}"]`);
+}
+
+async function setStatus(finding, status, textarea, card) {
   if (!(await saveBody(finding, textarea, { set textContent(_) {} }))) {
     toast("Corrija o texto antes de mudar a situação", "error");
     return;
   }
+  let updated;
   try {
-    const updated = await api("PATCH", `/api/findings/${finding.id}`, { status });
-    Object.assign(finding, updated);
-    renderFilters();
-    renderFindings();
+    updated = await api("PATCH", `/api/findings/${finding.id}`, { status });
   } catch (error) {
     toast(error.message, "error");
+    return;
   }
+  for (const button of card.querySelectorAll("button")) button.disabled = true;
+  if (status === "approved") await fx.approveAway(card, filterPill("approved"));
+  else if (status === "discarded") await fx.discardAway(card);
+  else await fx.fadeAway(card);
+  Object.assign(finding, updated);
+  renderFilters();
+  renderFindings();
+  const destination = filterPill(status);
+  if (destination && status !== state.statusFilter) fx.bump(destination);
 }
 
 async function openPublish(finding, textarea) {
@@ -483,6 +527,8 @@ async function openPublish(finding, textarea) {
   const location = finding.destination === "general" && finding.path ? `\`${finding.path}:${finding.line}\` — ` : "";
   $("modal-preview").textContent = `${location}${finding.body}`;
   $("modal-confirm").disabled = false;
+  $("modal-confirm").replaceChildren(mascot("cowboy-face"), "Publicar comentário");
+  document.querySelector(".modal-mascot").src = "/static/icons/pleading.png";
   $("publish-modal").showModal();
 }
 
@@ -490,9 +536,14 @@ async function confirmPublish() {
   const finding = state.publishing;
   if (!finding) return;
   $("modal-confirm").disabled = true;
+  const rider = mascot("cowboy-face", "riding");
+  $("modal-confirm").replaceChildren(rider, "Publicando");
   try {
     const updated = await api("POST", `/api/findings/${finding.id}/publish`);
     Object.assign(finding, updated);
+    $("modal-confirm").replaceChildren(mascot("happy-face"), "Publicado");
+    await fx.celebratePublish(document.querySelector(".modal-mascot"));
+    await new Promise((resolve) => setTimeout(resolve, 450));
     $("publish-modal").close();
     toast("Comentário publicado no PR");
     renderFilters();
@@ -500,6 +551,7 @@ async function confirmPublish() {
     loadHistory();
   } catch (error) {
     $("modal-confirm").disabled = false;
+    $("modal-confirm").replaceChildren(mascot("cowboy-face"), "Publicar comentário");
     toast(error.message, "error");
   } finally {
     state.publishing = null;
@@ -551,7 +603,48 @@ function renderReport() {
   node.innerHTML = renderMarkdown(markdown);
 }
 
+function renderSettings() {
+  renderSegmented("theme-options", THEMES, settings.theme, null, (value, event) => {
+    const rect = event.currentTarget.getBoundingClientRect();
+    updateSettings({ theme: value }, { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 });
+    renderSettings();
+  });
+  renderSegmented("motion-options", MOTIONS, settings.motion, null, (value) => {
+    updateSettings({ motion: value });
+    renderSettings();
+  });
+  const isPreset = ACCENTS.some(({ value }) => value === settings.accent);
+  $("accent-options").replaceChildren(...ACCENTS.map(({ value, label }) => h("button", {
+    type: "button",
+    role: "radio",
+    class: "swatch",
+    "data-value": value,
+    "aria-checked": String(settings.accent === value),
+    "aria-label": label,
+    title: label,
+    onclick: () => { updateSettings({ accent: value }); renderSettings(); renderLauncher(); },
+  })));
+  for (const swatch of $("accent-options").querySelectorAll(".swatch:not([data-value='mono'])")) {
+    swatch.style.background = swatch.dataset.value;
+  }
+  const custom = $("accent-custom");
+  if (!isPreset && settings.accent !== "mono") custom.value = settings.accent;
+  custom.closest(".custom-color").dataset.active = String(!isPreset);
+}
+
+function openSettings() {
+  $("settings").showModal();
+  renderSettings();
+}
+
 async function init() {
+  initSettings();
+  $("open-settings").addEventListener("click", openSettings);
+  $("close-settings").addEventListener("click", () => $("settings").close());
+  $("settings").addEventListener("click", (event) => { if (event.target === $("settings")) $("settings").close(); });
+  $("accent-custom").addEventListener("input", (event) => { updateSettings({ accent: event.target.value }); renderSettings(); });
+  fx.attachMascot(document.querySelector(".empty-mark"), "investigating");
+  fx.attachLogoSpin(document.querySelector(".brand-mark"));
   $("launcher").addEventListener("submit", onStart);
   $("pr-url").addEventListener("input", onUrlInput);
   $("severity-filter").addEventListener("change", (event) => { state.severityFilter = event.target.value; renderFindings(); });

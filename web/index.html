@@ -9,7 +9,9 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500&display=swap">
+  <script src="/static/theme-boot.js"></script>
   <link rel="stylesheet" href="/static/styles.css">
+  <script src="/static/vendor/motion.js" defer></script>
   <script type="module" src="/static/app.js"></script>
 </head>
 <body>
@@ -21,6 +23,9 @@
     <span class="crumb-sep" aria-hidden="true">/</span>
     <span class="crumb" id="crumb">Novo review</span>
     <span class="topbar-note">Nada vai para o PR sem você clicar em publicar</span>
+    <button class="icon-button" id="open-settings" type="button" aria-label="Configurações" aria-haspopup="dialog">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15.5a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7Z"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1.08-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1.08 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z"/></svg>
+    </button>
   </header>
 
   <div class="shell">
@@ -124,6 +129,40 @@
       <div class="modal-actions">
         <button class="button button-ghost" type="button" id="modal-cancel">Cancelar</button>
         <button class="button button-primary" type="button" id="modal-confirm">Publicar comentário</button>
+      </div>
+    </div>
+  </dialog>
+
+  <dialog class="sheet" id="settings" aria-labelledby="settings-title">
+    <div class="sheet-body">
+      <div class="sheet-head">
+        <h2 id="settings-title">Configurações</h2>
+        <button class="icon-button" id="close-settings" type="button" aria-label="Fechar configurações">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg>
+        </button>
+      </div>
+      <fieldset class="field">
+        <legend class="field-label">Tema</legend>
+        <div class="segmented" id="theme-options" role="radiogroup"></div>
+      </fieldset>
+      <fieldset class="field">
+        <legend class="field-label">Cor principal</legend>
+        <div class="swatches" id="accent-options" role="radiogroup"></div>
+        <label class="custom-color">
+          <input type="color" id="accent-custom" value="#d9775a">
+          <span>Escolher outra cor</span>
+        </label>
+      </fieldset>
+      <fieldset class="field">
+        <legend class="field-label">Animações</legend>
+        <div class="segmented" id="motion-options" role="radiogroup"></div>
+        <p class="field-hint">Em "Sistema", segue a preferência de movimento reduzido do seu sistema.</p>
+      </fieldset>
+      <div class="sheet-preview">
+        <span class="sheet-preview-label">Prévia</span>
+        <button class="button button-primary" type="button" tabindex="-1">Revisar PR</button>
+        <span class="filter" aria-selected="true">Aprovados <span class="count">3</span></span>
+        <a class="diff-link" tabindex="-1">Ver no diff ↗</a>
       </div>
     </div>
   </dialog>
