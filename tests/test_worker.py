@@ -88,6 +88,8 @@ class WorkerTest(unittest.TestCase):
         self.state._execute("UPDATE reviews SET finished_at = '2026-01-01T00:00:00Z'")
         mock.patch.object(worker_module, "_is_ancestor", return_value=is_ancestor).start()
         mock.patch.object(worker_module, "_changed_files", return_value=changed).start()
+        mock.patch.object(worker_module, "_numstat",
+                          side_effect=lambda _repo, _start, _end, paths: {p: 5 for p in paths}).start()
         self.gh.list_review_comments.return_value = [
             {"path": "src/a.php", "line": 2, "body": "Faltou guard.", "user": {"login": "parizpaulo"}},
             {"path": "src/a.php", "line": 3, "body": "Resposta do dev.", "user": {"login": "dev1"}},
@@ -97,7 +99,7 @@ class WorkerTest(unittest.TestCase):
         ]
 
     def prompt_sent(self):
-        return self.run_review.call_args.args[2]
+        return self.run_review.call_args.args[3]
 
     def test_rereview_focuses_on_new_commits_and_lists_previous_comments(self):
         self.rereview_setup(["src/a.php", "tests/ATest.php", "outside.php"])
@@ -125,6 +127,33 @@ class WorkerTest(unittest.TestCase):
         prompt = self.prompt_sent()
         self.assertIn("/greenn-review 10`", prompt)
         self.assertNotIn("Já apontado", prompt)
+
+    def tier_sent(self):
+        return self.run_review.call_args.args[1]
+
+    def test_small_pull_runs_on_cheap_tier(self):
+        self.process()
+        self.assertEqual(self.tier_sent().name, "small")
+
+    def test_rereview_tier_uses_only_new_changes(self):
+        self.gh.list_pull_files.return_value = [dict(FILES[0], additions=90)]
+        self.rereview_setup(["src/a.php"])
+        self.process()
+        self.assertEqual(self.tier_sent().name, "small")
+
+    def test_claude_cost_counts_even_on_failure(self):
+        self.run_review.side_effect = ClaudeError("estourou orçamento", cost_usd=1.5)
+        self.process()
+        self.assertEqual(self.state.cost_since(worker_module.utc_now().replace(year=2000)), 1.5)
+
+    def test_daily_budget_blocks_before_claude(self):
+        job_id = self.state.enqueue_job("org/repo", 99, 1)
+        self.state.mark_claude_invoked(job_id)
+        self.state.set_job_cost(job_id, 10.0)
+        self.state.finish_job(job_id, "done")
+        self.process()
+        self.run_review.assert_not_called()
+        self.assertIn("Orçamento diário", self.gh.post_issue_comment.call_args.args[2])
 
     def test_manual_job_does_not_touch_reactions(self):
         self.process(comment_id=0)

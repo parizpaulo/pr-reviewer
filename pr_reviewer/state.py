@@ -27,6 +27,7 @@ CREATE TABLE IF NOT EXISTS jobs (
     head_sha TEXT,
     eyes_reaction_id INTEGER,
     claude_invoked_at TEXT,
+    cost_usd REAL,
     created_at TEXT NOT NULL,
     started_at TEXT,
     finished_at TEXT
@@ -80,6 +81,9 @@ class State:
         with self._lock:
             self._conn.execute("PRAGMA journal_mode=WAL")
             self._conn.executescript(SCHEMA)
+            job_columns = {row["name"] for row in self._conn.execute("PRAGMA table_info(jobs)")}
+            if "cost_usd" not in job_columns:
+                self._conn.execute("ALTER TABLE jobs ADD COLUMN cost_usd REAL")
 
     def _execute(self, sql: str, params: tuple = ()) -> sqlite3.Cursor:
         with self._lock:
@@ -162,6 +166,16 @@ class State:
         self._execute(
             "UPDATE jobs SET claude_invoked_at = ? WHERE id = ?", (to_iso(utc_now()), job_id)
         )
+
+    def set_job_cost(self, job_id: int, cost_usd: float | None) -> None:
+        self._execute("UPDATE jobs SET cost_usd = ? WHERE id = ?", (cost_usd, job_id))
+
+    def cost_since(self, since: datetime) -> float:
+        row = self._execute(
+            "SELECT COALESCE(SUM(cost_usd), 0) AS total FROM jobs WHERE claude_invoked_at >= ?",
+            (to_iso(since),),
+        ).fetchone()
+        return row["total"]
 
     def finish_job(self, job_id: int, status: str, reason: str | None = None) -> None:
         self._execute(

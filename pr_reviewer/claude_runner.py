@@ -4,7 +4,7 @@ import time
 from dataclasses import dataclass
 from pathlib import Path
 
-from .config import PROJECT_ROOT, Config
+from .config import PROJECT_ROOT, Config, Tier
 
 PROMPTS_DIR = PROJECT_ROOT / "prompts"
 PROMPT_PATH = PROMPTS_DIR / "review.md"
@@ -21,7 +21,9 @@ BLOCKED_TOOLS = ["Edit", "Write", "NotebookEdit", "Agent", "WebFetch", "WebSearc
 
 
 class ClaudeError(RuntimeError):
-    pass
+    def __init__(self, message: str, cost_usd: float | None = None):
+        super().__init__(message)
+        self.cost_usd = cost_usd
 
 
 @dataclass(frozen=True)
@@ -67,14 +69,14 @@ def build_prompt(pr: int, head_sha: str, base_ref: str, ignored_files: list[str]
     )
 
 
-def build_command(config: Config, prompt: str) -> list[str]:
+def build_command(config: Config, tier: Tier, prompt: str) -> list[str]:
     return [
         config.claude.binary, "-p", prompt,
         "--output-format", "json",
         "--json-schema", SCHEMA_PATH.read_text(),
-        "--model", config.claude.model,
-        "--effort", config.claude.effort,
-        "--max-budget-usd", str(config.limits.max_budget_usd),
+        "--model", tier.model,
+        "--effort", tier.effort,
+        "--max-budget-usd", str(tier.max_budget_usd),
         "--allowedTools", *READ_ONLY_TOOLS,
         "--disallowedTools", *BLOCKED_TOOLS,
         "--settings", json.dumps({"disableAllHooks": True}),
@@ -83,11 +85,11 @@ def build_command(config: Config, prompt: str) -> list[str]:
     ]
 
 
-def run_review(config: Config, cwd: Path, prompt: str) -> ClaudeResult:
+def run_review(config: Config, tier: Tier, cwd: Path, prompt: str) -> ClaudeResult:
     started = time.monotonic()
     try:
         completed = subprocess.run(
-            build_command(config, prompt), cwd=cwd, capture_output=True, text=True,
+            build_command(config, tier, prompt), cwd=cwd, capture_output=True, text=True,
             timeout=config.limits.claude_timeout_minutes * 60,
         )
     except subprocess.TimeoutExpired as error:
@@ -100,11 +102,13 @@ def run_review(config: Config, cwd: Path, prompt: str) -> ClaudeResult:
         detail = (completed.stderr or completed.stdout).strip()[-300:]
         raise ClaudeError(f"saída do claude não é JSON (exit {completed.returncode}): {detail}") from error
 
+    cost = raw.get("total_cost_usd")
     if raw.get("is_error") or raw.get("subtype") != "success":
-        raise ClaudeError(f"claude terminou com {raw.get('subtype')}: {str(raw.get('result'))[:300]}")
+        raise ClaudeError(
+            f"claude terminou com {raw.get('subtype')}: {str(raw.get('result'))[:300]}", cost)
 
     output = raw.get("structured_output")
     if not isinstance(output, dict) or not isinstance(output.get("comments"), list):
-        raise ClaudeError("claude não devolveu structured_output no schema")
+        raise ClaudeError("claude não devolveu structured_output no schema", cost)
 
-    return ClaudeResult(output, raw.get("total_cost_usd"), duration, raw)
+    return ClaudeResult(output, cost, duration, raw)

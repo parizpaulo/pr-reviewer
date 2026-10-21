@@ -11,7 +11,8 @@ from .config import Config, RepoConfig
 from .diff import parse_pull_files
 from .review import body_only_payload, build_review, shorten
 from .rules import (REACTION_FAILURE, REACTION_SUCCESS, Rejection, check_before_review,
-                    is_ignored)
+                    is_ignored, reviewable_files)
+from .selection import select_tier
 from .state import Job, State, to_iso, utc_now
 
 log = logging.getLogger(__name__)
@@ -94,14 +95,29 @@ class Worker:
             if rereview and not rereview.changed_files:
                 log.info("%s#%s: nada novo desde %s", job.repo, job.pr, previous_sha[:7])
                 return Rejection("nothing_new", messages.nothing_new(previous_sha), REACTION_SUCCESS)
+            changes = (_numstat(repo_config.local_path, previous_sha, head_sha, rereview.changed_files)
+                       if rereview else
+                       {item["filename"]: item.get("additions", 0) + item.get("deletions", 0)
+                        for item in reviewable_files(files, self.config.ignore_globs)})
+            choice = select_tier(self.config, job.repo, changes)
+            record.update(tier=choice.tier.name, model=choice.tier.model, effort=choice.tier.effort,
+                          tier_reasons=list(choice.reasons))
             previous_comments = self._previous_comments(job) if rereview else []
             prompt = build_prompt(job.pr, head_sha, pull["base"]["ref"], ignored,
                                   rereview, previous_comments)
             record["rereview_from"] = rereview.previous_sha if rereview else None
             self.state.mark_claude_invoked(job.id)
-            log.info("%s#%s: rodando claude em %s (%s)", job.repo, job.pr, head_sha[:7],
-                     f"re-review desde {previous_sha[:7]}" if rereview else "review completo")
-            result = run_review(self.config, cwd, prompt)
+            log.info("%s#%s: rodando claude em %s (%s, tier %s: %s/%s, %s)", job.repo, job.pr,
+                     head_sha[:7],
+                     f"re-review desde {previous_sha[:7]}" if rereview else "review completo",
+                     choice.tier.name, choice.tier.model, choice.tier.effort, "; ".join(choice.reasons))
+            try:
+                result = run_review(self.config, choice.tier, cwd, prompt)
+            except ClaudeError as error:
+                self.state.set_job_cost(job.id, error.cost_usd)
+                record["cost_usd"] = error.cost_usd
+                raise
+            self.state.set_job_cost(job.id, result.cost_usd)
 
         report_path = self._save_report(repo_config, job, head_sha, result.output)
         plan = build_review(result.output, parse_pull_files(files), head_sha, self.config.ignore_globs)
@@ -235,6 +251,20 @@ def _is_ancestor(repo_path: Path, ancestor: str, descendant: str) -> bool:
         capture_output=True, text=True, timeout=60,
     )
     return result.returncode == 0
+
+
+def _numstat(repo_path: Path, start: str, end: str, paths: list[str]) -> dict[str, int]:
+    result = subprocess.run(
+        ["git", "-C", str(repo_path), "diff", "--numstat", "--no-renames", start, end, "--", *paths],
+        capture_output=True, text=True, timeout=60,
+    )
+    if result.returncode != 0:
+        raise JobFailed(f"git diff falhou: {result.stderr.strip()[-200:]}")
+    changes = {}
+    for line in result.stdout.splitlines():
+        added, deleted, path = line.split("\t", 2)
+        changes[path] = (int(added) if added.isdigit() else 0) + (int(deleted) if deleted.isdigit() else 0)
+    return changes
 
 
 def _changed_files(repo_path: Path, start: str, end: str) -> list[str]:

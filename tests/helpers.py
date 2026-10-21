@@ -7,7 +7,17 @@ def make_config(**overrides):
         "trigger": "@parizpaulo review",
         "allowlist": ["Dev1", "parizpaulo"],
         "repos": [{"name": "org/repo", "local_path": "/tmp/repo"}],
-        "limits": {"cooldown_minutes": 30, "daily_reviews": 2, "max_diff_lines": 100},
+        "limits": {"cooldown_minutes": 30, "daily_reviews": 2, "max_diff_lines": 100,
+                   "daily_budget_usd": 10.0},
+        "tiers": [
+            {"name": "small", "model": "sonnet", "effort": "medium", "max_budget_usd": 1.0,
+             "max_lines": 50, "max_files": 3},
+            {"name": "medium", "model": "sonnet", "effort": "high", "max_budget_usd": 2.0,
+             "max_lines": 300},
+            {"name": "large", "model": "opus", "effort": "high", "max_budget_usd": 5.0},
+        ],
+        "selection": {"risk_tier": "large", "risk_globs": ["*migrations/*", "*Payment*"],
+                      "pci_repos": ["org/pci"], "pci_min_tier": "medium"},
         "ignore": {"globs": ["*.lock", "dist/*", "*.min.js", "*.png"]},
     }
     raw.update(overrides)

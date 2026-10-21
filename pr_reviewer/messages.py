@@ -13,12 +13,20 @@ def nothing_new(previous_sha: str) -> str:
     return f"Nada novo de código de produção desde o último review (`{previous_sha[:7]}`)."
 
 
+def no_production_code() -> str:
+    return "Esse PR só mexe em teste, lockfile ou asset, nada de código de produção pra revisar."
+
+
 def cooldown(available_at: str) -> str:
     return f"Esse PR foi revisado há pouco. Próximo review liberado às {available_at}."
 
 
 def daily_limit() -> str:
     return "Limite diário de reviews atingido. Tenta de novo amanhã."
+
+
+def daily_budget() -> str:
+    return "Orçamento diário de reviews atingido. Tenta de novo amanhã."
 
 
 def diff_too_large(lines: int, limit: int) -> str:

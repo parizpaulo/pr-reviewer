@@ -50,10 +50,19 @@ def check_before_review(config: Config, state: State, repo: str, pull: dict,
         available_at = (last_review + cooldown).astimezone().strftime("%H:%M")
         return Rejection("cooldown", messages.cooldown(available_at))
 
-    if state.count_claude_runs_since(start_of_local_day(now)) >= config.limits.daily_reviews:
+    today = start_of_local_day(now)
+    if state.count_claude_runs_since(today) >= config.limits.daily_reviews:
         return Rejection("daily_limit", messages.daily_limit())
 
-    diff_lines = count_diff_lines(reviewable_files(files, config.ignore_globs))
+    daily_budget = config.limits.daily_budget_usd
+    if daily_budget is not None and state.cost_since(today) >= daily_budget:
+        return Rejection("daily_budget", messages.daily_budget())
+
+    reviewable = reviewable_files(files, config.ignore_globs)
+    if not reviewable:
+        return Rejection("no_production_code", messages.no_production_code(), REACTION_SUCCESS)
+
+    diff_lines = count_diff_lines(reviewable)
     if diff_lines > config.limits.max_diff_lines:
         return Rejection("diff_too_large",
                          messages.diff_too_large(diff_lines, config.limits.max_diff_lines))

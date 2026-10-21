@@ -76,6 +76,12 @@ class CheckBeforeReviewTest(unittest.TestCase):
             self.state.mark_claude_invoked(job_id)
         self.assertEqual(self.check().code, "daily_limit")
 
+    def test_pull_without_production_code_is_skipped(self):
+        files = [{"filename": "composer.lock", "additions": 3, "deletions": 0}]
+        rejection = self.check(files=files)
+        self.assertEqual(rejection.code, "no_production_code")
+        self.assertEqual(rejection.reaction, REACTION_SUCCESS)
+
     def test_large_diff_is_rejected(self):
         self.assertEqual(self.check(files=make_files(additions=101)).code, "diff_too_large")
 

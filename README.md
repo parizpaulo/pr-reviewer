@@ -54,9 +54,11 @@ loginctl enable-linger "$USER"            # opcional: roda sem sessão aberta
 | 1 review por SHA | mesmo head SHA já revisado: responde "Já revisado nesse commit" sem chamar o Claude | — |
 | Cooldown por PR | novo review só depois do intervalo, mesmo com commit novo | `limits.cooldown_minutes` |
 | Limite diário | execuções do Claude por dia, falhas incluídas | `limits.daily_reviews` |
+| Orçamento diário | soma do custo das execuções do dia (falhas incluídas); atingido, não roda mais | `limits.daily_budget_usd` |
+| Sem código de produção | PR só com teste, lockfile ou asset: responde e não chama o Claude | `ignore.globs` |
 | 1 por vez | fila em SQLite; segundo comando no mesmo PR com job ativo é descartado | — |
 | Diff grande | acima do limite (sem contar arquivos ignorados): avisa e não roda | `limits.max_diff_lines` |
-| Custo por review | teto de gasto e timeout de cada execução do Claude | `limits.max_budget_usd`, `limits.claude_timeout_minutes` |
+| Custo por review | teto de gasto por tier e timeout de cada execução do Claude | `tiers[].max_budget_usd`, `limits.claude_timeout_minutes` |
 | PR fechado | responde "PR fechado" e não roda | — |
 | Restart | job interrompido vira erro com aviso no PR; não roda de novo sozinho | — |
 
@@ -69,7 +71,24 @@ loginctl enable-linger "$USER"            # opcional: roda sem sessão aberta
 | Arquivos ignorados | testes de back e front, lockfiles, gerados, minificados e assets ficam fora do review e da contagem; o Claude ainda lê os testes para avaliar cobertura | `ignore.globs` (`fnmatch`, `*` casa `/`) |
 | Fora do PR | `nit`, tamanho do PR e pedido de split ficam só no relatório local | `prompts/review.md` |
 | Sem subagents | passadas e contraditório rodam no contexto principal | `prompts/review.md` |
-| Modelo | modelo e effort do Claude | `claude.model`, `claude.effort` |
+| Modelo | escolhido por PR, ver "Seleção de modelo" | `[[tiers]]`, `[selection]` |
+
+### Seleção de modelo
+
+Antes de chamar o Claude, o daemon mede o que vai ser revisado (linhas e arquivos de produção, sem os ignorados) e escolhe o primeiro tier em que cabe. No re-review conta só o que mudou desde o último review.
+
+| Tier | Quando | Modelo | Effort | Teto por review |
+|---|---|---|---|---|
+| `small` | até 150 linhas e 5 arquivos | `sonnet` | `medium` | US$ 1,5 |
+| `medium` | até 600 linhas e 15 arquivos | `sonnet` | `medium` | US$ 3 |
+| `large` | o resto | `opus` | `medium` | US$ 5 |
+
+| Regra | Comportamento | Configuração |
+|---|---|---|
+| Arquivo de risco | PR que toca migration, rota, config, `.env`, pagamento, gateway, estorno, saque, cartão, auth, permissão, segurança, Orchestrator, Job ou Consumer sobe no mínimo para `medium` | `selection.risk_globs`, `selection.risk_tier` |
+| Repo PCI | `gateway` e `new-checkout` rodam no mínimo em `medium` | `selection.pci_repos`, `selection.pci_min_tier` |
+| Nunca desce | os mínimos só sobem o tier; PR grande continua no `large` | — |
+| Rastreio | tier, modelo, effort e motivo vão para o log e para `runs.jsonl` | — |
 
 ### Re-review
 
@@ -105,8 +124,10 @@ loginctl enable-linger "$USER"            # opcional: roda sem sessão aberta
 | Review postado | 🚀 | o próprio review |
 | Já revisado nesse commit | 🚀 | "Já revisado nesse commit" |
 | Nada novo desde o último review | 🚀 | "Nada novo de código de produção desde o último review" |
+| PR sem código de produção | 🚀 | "Esse PR só mexe em teste, lockfile ou asset" |
 | Cooldown | 😕 | "Próximo review liberado às HH:MM" |
 | Limite diário | 😕 | "Limite diário de reviews atingido" |
+| Orçamento diário | 😕 | "Orçamento diário de reviews atingido" |
 | Diff grande | 😕 | "Diff com N linhas (limite X)" |
 | PR fechado | 😕 | "PR fechado, não vou revisar" |
 | Erro | 😕 | "Não consegui terminar o review: <motivo>" |
@@ -116,7 +137,7 @@ loginctl enable-linger "$USER"            # opcional: roda sem sessão aberta
 ## Arquivos em `data/`
 
 - `state.db`: cursores, comentários processados, fila, reviews feitos
-- `runs.jsonl`: uma linha por execução (PR, SHA, duração, custo, comentários, erros)
+- `runs.jsonl`: uma linha por execução (PR, SHA, tier, modelo, duração, custo, comentários, erros)
 - `reports/<repo>-<pr>-<sha>-job<id>.md|.json`: relatório completo da skill, para auditar falso positivo
 - `worktrees/`: checkouts temporários, removidos ao fim de cada job
 
