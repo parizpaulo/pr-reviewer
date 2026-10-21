@@ -121,6 +121,7 @@ a { color: inherit; }
 }
 
 .rail {
+  min-width: 0;
   border-right: 1px solid var(--border);
   padding: 24px;
   display: flex;
@@ -194,7 +195,9 @@ input[type="url"]:focus, textarea:focus, select:focus { border-color: var(--text
   border-radius: 50%;
   background: var(--mascot);
 }
-.suggested-hint { color: var(--faint); font-size: 12px; }
+.suggested-hint { color: var(--faint); font-size: 12px; overflow-wrap: anywhere; }
+.suggested-reasons { margin: 4px 0 0; padding-left: 16px; }
+.suggested-reasons li + li { margin-top: 2px; }
 .suggested-hint i { display: inline-block; width: 5px; height: 5px; border-radius: 50%; background: var(--mascot); margin-right: 6px; vertical-align: middle; }
 
 .button {
@@ -224,6 +227,8 @@ input[type="url"]:focus, textarea:focus, select:focus { border-color: var(--text
 .button-danger:hover { color: var(--error); border-color: var(--error); background: transparent; }
 
 .preview {
+  min-width: 0;
+  overflow-wrap: anywhere;
   border: 1px solid var(--border);
   border-radius: var(--radius);
   padding: 12px;

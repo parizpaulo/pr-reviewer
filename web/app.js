@@ -167,9 +167,17 @@ function renderPreview(preview) {
     h("p", { class: "preview-title" }, preview.title),
     h("p", { class: "suggested-hint" }, `por ${preview.author} na base ${preview.base_ref}`),
     h("div", { class: "preview-stats" }, stats),
-    h("p", { class: "suggested-hint" }, h("i"), `Sugerido: ${preview.suggested.reasons.join("; ")}`),
+    h("div", { class: "suggested-hint", title: preview.suggested.reasons.join("\n") },
+      h("i"), "Sugerido por:",
+      h("ul", { class: "suggested-reasons" }, preview.suggested.reasons.map((reason) => h("li", {}, shortenPaths(reason))))),
   );
   node.hidden = false;
+}
+
+function shortenPaths(text) {
+  const [label, list] = text.includes(": ") ? text.split(/: (.*)/s) : ["", text];
+  const names = [...new Set(list.split(", ").map((part) => part.replace(/(?:[\w.-]+\/)+([\w.-]+)/g, "$1")))];
+  return label ? `${label}: ${names.join(", ")}` : names.join(", ");
 }
 
 let previewTimer;
