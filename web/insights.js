@@ -120,10 +120,10 @@ export function createInsights({ api, h, renderSegmented, toast, openReview, mon
     }
     body.replaceChildren(...rows.map((row) => {
       const prUrl = `https://github.com/${row.repo}/pull/${row.pr}`;
-      const prCell = h("td", {}, h("div", { class: "pr-cell" },
+      const prCell = h("td", { class: "pr-td" }, h("div", { class: "pr-cell" },
         h("a", { class: "pr-link", href: GITHUB_URL.test(prUrl) ? prUrl : "#", target: "_blank", rel: "noreferrer" },
           h("span", { class: "mono" }, `${row.repo.split("/")[1]}#${row.pr}`)),
-        h("span", { class: "pr-title" }, row.title || "")));
+        h("span", { class: "pr-title", title: row.title || null }, row.title || "")));
       const sourceBadge = h("span", { class: "source-badge", "data-source": row.source }, row.source === "auto" ? "Automático" : "Interface");
       const tr = h("tr", {},
         h("td", { class: "mono when" }, row.at ? dateTime.format(new Date(row.at)) : "—"),
