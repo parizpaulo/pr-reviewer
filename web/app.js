@@ -50,6 +50,7 @@ const ICON_PATHS = {
   x: ["M18 6 6 18", "M6 6l12 12"],
   undo: ["M9 14 4 9l5-5", "M4 9h10.5a5.5 5.5 0 0 1 0 11H11"],
   send: ["M7 17 17 7", "M7 7h10v10"],
+  plus: ["M12 5v14", "M5 12h14"],
 };
 
 function icon(name) {
@@ -640,33 +641,56 @@ function renderReport() {
   node.innerHTML = renderMarkdown(markdown);
 }
 
+function themeThumb(value) {
+  return h("span", { class: "theme-thumb", "data-preview": value, "aria-hidden": "true" },
+    h("span", { class: "thumb-bar" }), h("span", { class: "thumb-line" }), h("span", { class: "thumb-line short" }),
+    h("span", { class: "thumb-pill" }));
+}
+
 function renderSettings() {
-  renderSegmented("theme-options", THEMES, settings.theme, null, (value, event) => {
-    const rect = event.currentTarget.getBoundingClientRect();
-    updateSettings({ theme: value }, { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 });
-    renderSettings();
-  });
-  const isPreset = ACCENTS.some(({ value }) => value === settings.accent);
-  $("accent-options").replaceChildren(...ACCENTS.map(({ value, label }) => h("button", {
+  $("theme-options").replaceChildren(...THEMES.map(({ value, label }) => h("button", {
     type: "button",
     role: "radio",
-    class: "swatch",
-    "data-value": value,
-    "aria-checked": String(settings.accent === value),
-    "aria-label": label,
-    title: label,
-    onclick: () => { updateSettings({ accent: value }); renderSettings(); renderLauncher(); },
-  })));
-  for (const swatch of $("accent-options").querySelectorAll(".swatch:not([data-value='mono'])")) {
-    swatch.style.background = swatch.dataset.value;
-  }
-  const custom = $("accent-custom");
-  if (!isPreset && settings.accent !== "mono") custom.value = settings.accent;
-  custom.closest(".custom-color").dataset.active = String(!isPreset);
+    class: "theme-card",
+    "aria-checked": String(settings.theme === value),
+    onclick: (event) => {
+      const rect = event.currentTarget.getBoundingClientRect();
+      updateSettings({ theme: value }, { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 });
+      renderSettings();
+    },
+  }, themeThumb(value), h("span", { class: "theme-label" }, label))));
+
+  const preset = ACCENTS.find(({ value }) => value === settings.accent);
+  const pick = (value) => { updateSettings({ accent: value }); renderSettings(); renderLauncher(); };
+  const swatches = ACCENTS.map(({ value, label }) => {
+    const swatch = h("button", {
+      type: "button",
+      role: "radio",
+      class: "swatch",
+      "data-value": value,
+      "aria-checked": String(settings.accent === value),
+      "aria-label": label,
+      title: label,
+      onclick: () => pick(value),
+    }, icon("check"));
+    if (value !== "mono") swatch.style.setProperty("--swatch", value);
+    return swatch;
+  });
+  const customInput = h("input", { type: "color", "aria-label": "Escolher outra cor", value: preset || settings.accent === "mono" ? "#d9775a" : settings.accent });
+  customInput.addEventListener("input", () => pick(customInput.value));
+  const custom = h("label", {
+    class: "swatch swatch-custom",
+    title: "Escolher outra cor",
+    "aria-checked": String(!preset),
+  }, customInput, icon(preset ? "plus" : "check"));
+  if (!preset) custom.style.setProperty("--swatch", settings.accent);
+  $("accent-options").replaceChildren(...swatches, custom);
+  $("accent-name").textContent = preset ? preset.label : `Personalizada ${settings.accent}`;
 }
 
 function openSettings() {
   $("settings").showModal();
+  $("settings").focus();
   renderSettings();
 }
 
@@ -703,7 +727,6 @@ async function init() {
   $("open-settings").addEventListener("click", openSettings);
   $("close-settings").addEventListener("click", () => $("settings").close());
   $("settings").addEventListener("click", (event) => { if (event.target === $("settings")) $("settings").close(); });
-  $("accent-custom").addEventListener("input", (event) => { updateSettings({ accent: event.target.value }); renderSettings(); });
   fx.attachMascot(document.querySelector(".empty-mark"), "investigating");
   fx.attachLogoSpin(document.querySelector(".brand-mark"));
   $("launcher").addEventListener("submit", onStart);

@@ -196,25 +196,25 @@
     </div>
   </dialog>
 
-  <dialog class="sheet" id="settings" aria-labelledby="settings-title">
+  <dialog class="sheet" id="settings" aria-labelledby="settings-title" tabindex="-1">
     <div class="sheet-body">
       <div class="sheet-head">
-        <h2 id="settings-title">Configurações</h2>
+        <div>
+          <h2 id="settings-title">Configurações</h2>
+          <p class="field-hint">Ficam salvas neste navegador.</p>
+        </div>
         <button class="icon-button" id="close-settings" type="button" aria-label="Fechar configurações">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg>
         </button>
       </div>
-      <fieldset class="field">
-        <legend class="field-label">Tema</legend>
-        <div class="segmented" id="theme-options" role="radiogroup"></div>
+      <fieldset class="settings-section">
+        <legend class="settings-title">Tema</legend>
+        <div class="theme-cards" id="theme-options" role="radiogroup" aria-label="Tema"></div>
       </fieldset>
-      <fieldset class="field">
-        <legend class="field-label">Cor principal</legend>
-        <div class="swatches" id="accent-options" role="radiogroup"></div>
-        <label class="custom-color">
-          <input type="color" id="accent-custom" value="#d9775a">
-          <span>Escolher outra cor</span>
-        </label>
+      <fieldset class="settings-section">
+        <legend class="settings-title">Cor principal <span class="settings-value" id="accent-name"></span></legend>
+        <div class="swatches" id="accent-options" role="radiogroup" aria-label="Cor principal">
+        </div>
       </fieldset>
     </div>
   </dialog>
