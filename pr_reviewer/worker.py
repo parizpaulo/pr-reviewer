@@ -5,7 +5,7 @@ import time
 from contextlib import contextmanager
 from pathlib import Path
 
-from . import feedback, gh, messages
+from . import feedback, gh, messages, notifications
 from .claude_runner import ClaudeError, ClaudeResult, Rereview, build_prompt, run_review
 from .config import Config, RepoConfig
 from .diff import parse_pull_files
@@ -85,6 +85,7 @@ class Worker:
                             messages.repo_not_configured(job.repo))
 
         pull = gh.get_pull(job.repo, job.pr)
+        notifications.set_title(self.state.execute, job.comment_id, pull.get("title"))
         files = gh.list_pull_files(job.repo, job.pr)
         head_sha = pull["head"]["sha"]
         record["sha"] = head_sha

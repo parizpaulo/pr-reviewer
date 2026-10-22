@@ -1,5 +1,6 @@
 import * as fx from "./fx.js";
 import { createInsights, formatTokens, tokenBreakdown } from "./insights.js";
+import { createNotifications } from "./notifications.js";
 import { createOps } from "./ops.js";
 import { ACCENTS, THEMES, init as initSettings, settings, update as updateSettings } from "./settings.js";
 
@@ -736,6 +737,7 @@ async function init() {
   insights = createInsights({ api, h, renderSegmented, toast, openReview, money, renderMarkdown });
   ops = createOps({ api, h, toast, money, mascot });
   ops.start();
+  createNotifications({ api, h, toast }).start();
   window.addEventListener("hashchange", routeFromHash);
   $("toggle-pause").addEventListener("click", () => ops.togglePause());
   $("refresh-quality").addEventListener("click", (event) => insights.refreshQuality(event.currentTarget));

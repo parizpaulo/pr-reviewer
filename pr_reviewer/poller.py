@@ -4,7 +4,7 @@ from dataclasses import dataclass
 from datetime import timedelta
 from enum import Enum
 
-from . import gh
+from . import gh, notifications
 from .config import Config
 from .state import State, from_iso, to_iso, utc_now
 
@@ -88,6 +88,8 @@ def poll_repo(repo: str, config: Config, state: State, dry_run: bool = False) ->
             log.info("%s#%s: já existe review na fila/rodando, comentário %s descartado",
                      repo, classification.pr, comment["id"])
             continue
+        notifications.add_review_request(state.execute, comment["id"], repo, classification.pr, user,
+                                         comment.get("html_url"))
         log.info("%s#%s: job %s enfileirado (comentário %s de %s)",
                  repo, classification.pr, job_id, comment["id"], user)
         enqueued.append(job_id)

@@ -2,7 +2,7 @@ const POLL_MS = 30000;
 const SERVICE_LABELS = { active: "Rodando", inactive: "Parado", failed: "Falhou", activating: "Subindo", unknown: "Desconhecido" };
 const relative = new Intl.RelativeTimeFormat("pt-BR", { numeric: "auto" });
 
-function ago(iso) {
+export function ago(iso) {
   if (!iso) return "nunca";
   const seconds = Math.round((new Date(iso).getTime() - Date.now()) / 1000);
   if (Math.abs(seconds) < 60) return relative.format(seconds, "second");

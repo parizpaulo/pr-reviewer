@@ -30,6 +30,10 @@
       <button class="topnav-link" type="button" data-page="daemon"><span><i class="health-dot" id="health-dot" data-tone="unknown"></i>Daemon</span></button>
     </nav>
     <span class="topbar-note">Nada vai para o PR sem você clicar em publicar</span>
+    <button class="icon-button bell" id="open-notifications" type="button" aria-label="Notificações" aria-haspopup="dialog">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg>
+      <span class="bell-badge" id="bell-badge" hidden></span>
+    </button>
     <button class="icon-button" id="open-settings" type="button" aria-label="Configurações" aria-haspopup="dialog">
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15.5a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7Z"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1.08-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1.08 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z"/></svg>
     </button>
@@ -290,6 +294,21 @@
         <div class="swatches" id="accent-options" role="radiogroup" aria-label="Cor principal">
         </div>
       </fieldset>
+    </div>
+  </dialog>
+
+  <dialog class="sheet notifications-sheet" id="notifications" aria-labelledby="notifications-title" tabindex="-1">
+    <div class="sheet-body">
+      <div class="sheet-head">
+        <div>
+          <h2 id="notifications-title">Notificações</h2>
+          <p class="field-hint">Pedidos de review dos devs. Somem depois de 3 dias.</p>
+        </div>
+        <button class="icon-button" id="close-notifications" type="button" aria-label="Fechar notificações">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg>
+        </button>
+      </div>
+      <ol class="notification-list" id="notification-list"></ol>
     </div>
   </dialog>
 

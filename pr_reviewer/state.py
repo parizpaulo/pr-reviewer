@@ -70,6 +70,18 @@ CREATE TABLE IF NOT EXISTS posted_comments (
     reply_verdict TEXT,
     reply_reason TEXT
 );
+CREATE TABLE IF NOT EXISTS notifications (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    kind TEXT NOT NULL,
+    comment_id INTEGER UNIQUE,
+    repo TEXT NOT NULL,
+    pr INTEGER NOT NULL,
+    actor TEXT,
+    title TEXT,
+    url TEXT,
+    created_at TEXT NOT NULL,
+    read_at TEXT
+);
 CREATE INDEX IF NOT EXISTS posted_comments_open ON posted_comments (final, repo, pr);
 CREATE TABLE IF NOT EXISTS reviews (
     repo TEXT NOT NULL,

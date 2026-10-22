@@ -51,6 +51,7 @@ Cole o link do PR, ajuste modelo, esforço e teto (vêm pré-preenchidos com o t
 | Aba Uso | no período escolhido: totais, devs que mais pedem review, projetos mais revisados e gasto por modelo (reviews, tokens e custo médio por review, para calibrar os tiers) |
 | Aba Qualidade | taxa de acerto dos comentários publicados (acerto = código corrigido ou dev acatou na thread; erro = dev contestou ou PR fechou sem correção nem resposta), por skill, severidade, modelo e origem, mais os descartes da curadoria na interface |
 | Aba Daemon | serviço, último poll, fila, review rodando, erros recentes, limites e gasto do dia, login do `gh`; botão de pausar e retomar; alertas aparecem no topo de todas as abas e na bolinha do menu |
+| Notificações | o sino no canto superior direito mostra os pedidos de `@parizpaulo review` enfileirados pelo daemon, com status do job; pedido novo toca um som e abre um aviso; abrir o sino marca tudo como lido; somem depois de 3 dias |
 | Resumo semanal | toda segunda depois das 8h o daemon gera o resumo da semana anterior, manda notificação do sistema e guarda na aba Uso; dá para gerar na hora |
 | Configurações | engrenagem no topo: tema (sistema, claro, escuro), cor principal (presets ou qualquer cor); fica salvo no navegador |
 | Animações | [Motion](https://motion.dev) 11.11.13 vendorizado em `web/vendor/` (MIT, sem CDN); sempre ligadas |

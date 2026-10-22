@@ -10,7 +10,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
-from .. import digest, feedback
+from .. import digest, feedback, notifications
 from ..config import PROJECT_ROOT
 from . import daemon_status, insights
 from .service import ReviewService, UiError
@@ -25,6 +25,7 @@ STATIC_FILES = {
     "fx.js": JS,
     "insights.js": JS,
     "ops.js": JS,
+    "notifications.js": JS,
     "settings.js": JS,
     "theme-boot.js": JS,
     "vendor/motion.js": JS,
@@ -161,6 +162,11 @@ def make_handler(service: ReviewService, token: str, port: int):
             if method == "POST" and path == "/api/daemon/pause":
                 daemon_status.set_paused(service.store, bool(self._read_json().get("paused")))
                 return HTTPStatus.OK, daemon_status.snapshot(service.config, service.store)
+            if method == "GET" and path == "/api/notifications":
+                return HTTPStatus.OK, notifications.recent(service.store.query, service.store.execute)
+            if method == "POST" and path == "/api/notifications/read":
+                notifications.mark_all_read(service.store.execute)
+                return HTTPStatus.OK, notifications.recent(service.store.query, service.store.execute)
             if method == "GET" and path == "/api/digests":
                 return HTTPStatus.OK, service.store.query(
                     "SELECT week, period_start, period_end, created_at, summary FROM digests ORDER BY week DESC")
