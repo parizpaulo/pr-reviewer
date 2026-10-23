@@ -28,9 +28,15 @@
   --radius-sm: 12px;
   --radius: 14px;
   --radius-lg: 20px;
+  --button-highlight: rgba(255, 255, 255, 0.08);
+  --button-shade: rgba(0, 0, 0, 0.35);
+  --button-drop: 0 1px 2px rgba(0, 0, 0, 0.45), 0 4px 12px rgba(0, 0, 0, 0.22);
 }
 
 :root[data-theme="light"] {
+  --button-highlight: rgba(255, 255, 255, 0.95);
+  --button-shade: rgba(0, 0, 0, 0.05);
+  --button-drop: 0 1px 2px rgba(0, 0, 0, 0.06), 0 3px 8px rgba(0, 0, 0, 0.06);
   --tone-blue: #0062c4;
   --tone-orange: #b0502c;
   color-scheme: light;
@@ -213,20 +219,34 @@ input[type="url"]:focus, input[type="text"]:focus, textarea:focus, select:focus 
   padding: 0 14px;
   border-radius: var(--radius-sm);
   border: 1px solid var(--border-strong);
-  background: var(--bg);
+  background: linear-gradient(180deg, var(--surface-raised), var(--surface));
+  box-shadow: inset 0 1px 0 var(--button-highlight), inset 0 -1px 0 var(--button-shade), var(--button-drop);
   color: var(--text);
   font-weight: 500;
   font-size: 13px;
   text-decoration: none;
   cursor: pointer;
-  transition: background 120ms, border-color 120ms, opacity 120ms;
+  transition: filter 120ms, border-color 120ms, box-shadow 120ms, opacity 120ms, transform 80ms;
 }
-.button:hover { background: var(--surface-raised); border-color: var(--faint); }
-.button:disabled { opacity: 0.45; cursor: not-allowed; }
-.button-primary { background: var(--accent); color: var(--accent-contrast); border-color: var(--accent); height: 40px; }
-.button-primary:hover { background: var(--accent); opacity: 0.88; border-color: var(--accent); }
-.button:active:not(:disabled) { transform: scale(0.97); }
-.button-ghost { background: transparent; }
+.button:hover { border-color: var(--faint); filter: brightness(1.06); }
+.button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
+.button:active:not(:disabled) { transform: translateY(1px) scale(0.985); box-shadow: inset 0 1px 0 var(--button-highlight), inset 0 -1px 0 var(--button-shade); }
+.button-primary, .button-approve {
+  height: 40px;
+  color: var(--accent-contrast);
+  border-color: color-mix(in srgb, var(--accent) 78%, #000);
+  background:
+    radial-gradient(120% 90% at 50% 0%, rgba(255, 255, 255, 0.22), transparent 60%),
+    linear-gradient(180deg, color-mix(in srgb, var(--accent) 90%, #fff), var(--accent));
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.35),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.18),
+    0 1px 2px rgba(0, 0, 0, 0.3),
+    0 4px 14px color-mix(in srgb, var(--accent) 32%, transparent);
+}
+.button-primary:hover, .button-approve:hover { border-color: color-mix(in srgb, var(--accent) 78%, #000); filter: brightness(1.07); }
+.button-ghost { background: transparent; box-shadow: none; }
+.button-ghost:hover { background: var(--surface-raised); }
 .button-small { height: 30px; padding: 0 10px; }
 .button-danger:hover { color: var(--error); border-color: var(--error); background: transparent; }
 
@@ -663,8 +683,6 @@ textarea[readonly] { border-color: var(--border); color: var(--muted); resize: n
 ::view-transition-new(root) { z-index: 2; }
 .severity .mascot { width: 18px; height: 18px; }
 .button-icon { width: 15px; height: 15px; margin-left: -2px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; flex-shrink: 0; }
-.button-approve { background: var(--accent); color: var(--accent-contrast); border-color: var(--accent); }
-.button-approve:hover { background: var(--accent); border-color: var(--accent); opacity: 0.88; }
 .button-danger { color: var(--muted); }
 .button-spinner { width: 13px; height: 13px; border-radius: 50%; border: 2px solid currentColor; border-right-color: transparent; animation: spin 0.7s linear infinite; flex-shrink: 0; }
 .spinning { width: 22px; height: 22px; animation: spin 2.4s linear infinite; }
@@ -880,4 +898,4 @@ textarea[readonly] { border-color: var(--border); color: var(--muted); resize: n
 .rule-foot { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; font-size: 13px; padding-top: 4px; }
 .rule-actions { display: flex; gap: 6px; align-items: center; }
 .rule-file { color: var(--faint); font-size: 12px; }
-.button-confirm-danger { background: var(--error); border-color: var(--error); color: #fff; }
+.button-confirm-danger { background: linear-gradient(180deg, color-mix(in srgb, var(--error) 88%, #fff), var(--error)); border-color: color-mix(in srgb, var(--error) 78%, #000); color: #fff; }
