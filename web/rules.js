@@ -77,16 +77,13 @@ export function createRules({ api, h, toast, renderSegmented }) {
     $("rule-reference").value = form.reference;
     $("rule-body").value = form.body;
     $("rule-form-title").textContent = rule ? "Editar regra" : "Nova regra";
-    $("rule-form").hidden = false;
-    $("new-rule").hidden = true;
+    $("rule-drawer").showModal();
     renderForm();
     $("rule-title-input").focus();
   }
 
   function closeForm() {
-    editing = null;
-    $("rule-form").hidden = true;
-    $("new-rule").hidden = false;
+    $("rule-drawer").close();
   }
 
   async function save(event) {
@@ -148,7 +145,10 @@ export function createRules({ api, h, toast, renderSegmented }) {
   function start() {
     $("new-rule").addEventListener("click", () => openForm(null));
     $("cancel-rule").addEventListener("click", closeForm);
+    $("close-rule").addEventListener("click", closeForm);
     $("rule-form").addEventListener("submit", save);
+    $("rule-drawer").addEventListener("click", (event) => { if (event.target === $("rule-drawer")) closeForm(); });
+    $("rule-drawer").addEventListener("close", () => { editing = null; });
   }
 
   return { start, loadRulesPage: load };

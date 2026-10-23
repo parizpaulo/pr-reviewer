@@ -243,39 +243,6 @@
       </div>
       <button class="button button-primary" type="button" id="new-rule">Nova regra</button>
     </div>
-    <form class="rule-form" id="rule-form" hidden autocomplete="off">
-      <h2 id="rule-form-title">Nova regra</h2>
-      <label class="field">
-        <span class="field-label">Título</span>
-        <input id="rule-title-input" type="text" maxlength="120" placeholder="Ex.: Comentário que explica o que o código faz" required>
-      </label>
-      <fieldset class="field">
-        <legend class="field-label">Severidade</legend>
-        <div class="segmented" id="rule-severity" role="radiogroup"></div>
-      </fieldset>
-      <fieldset class="field">
-        <legend class="field-label">Repos</legend>
-        <div class="toggle-chips" id="rule-repos"></div>
-        <span class="field-hint" id="rule-repos-hint"></span>
-      </fieldset>
-      <label class="field">
-        <span class="field-label">Caminhos (opcional)</span>
-        <input id="rule-paths" type="text" spellcheck="false" placeholder="src/*, app/*">
-        <span class="field-hint">Separados por vírgula. A regra só entra quando o PR mexe em algum desses caminhos.</span>
-      </label>
-      <label class="field">
-        <span class="field-label">Referência (opcional)</span>
-        <input id="rule-reference" type="text" spellcheck="false" placeholder="Link do PR que motivou ou doc do eng-docs">
-      </label>
-      <label class="field">
-        <span class="field-label">Texto da regra</span>
-        <textarea id="rule-body" rows="6" maxlength="2000" placeholder="O que reprovar, o que não reportar e como pedir a correção no comentário." required></textarea>
-      </label>
-      <div class="rule-form-actions">
-        <button class="button button-ghost" type="button" id="cancel-rule">Cancelar</button>
-        <button class="button button-primary" type="submit">Salvar regra</button>
-      </div>
-    </form>
     <ol class="rule-list" id="rule-list"></ol>
   </section>
 
@@ -356,6 +323,52 @@
       </div>
       <ol class="notification-list" id="notification-list"></ol>
     </div>
+  </dialog>
+
+  <dialog class="drawer" id="rule-drawer" aria-labelledby="rule-form-title">
+    <form class="drawer-form" id="rule-form" autocomplete="off">
+      <div class="drawer-head">
+        <div>
+          <h2 id="rule-form-title">Nova regra</h2>
+          <p class="field-hint">Entra no prompt do próximo review dos repos marcados.</p>
+        </div>
+        <button class="icon-button" id="close-rule" type="button" aria-label="Fechar">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg>
+        </button>
+      </div>
+      <div class="drawer-body">
+        <label class="field">
+          <span class="field-label">Título</span>
+          <input id="rule-title-input" type="text" maxlength="120" placeholder="Ex.: Comentário que explica o que o código faz" required>
+        </label>
+        <fieldset class="field">
+          <legend class="field-label">Severidade</legend>
+          <div class="segmented" id="rule-severity" role="radiogroup"></div>
+        </fieldset>
+        <fieldset class="field">
+          <legend class="field-label">Repos</legend>
+          <div class="toggle-chips" id="rule-repos"></div>
+          <span class="field-hint" id="rule-repos-hint"></span>
+        </fieldset>
+        <label class="field">
+          <span class="field-label">Caminhos (opcional)</span>
+          <input id="rule-paths" type="text" spellcheck="false" placeholder="src/*, app/*">
+          <span class="field-hint">Separados por vírgula. A regra só entra quando o PR mexe em algum desses caminhos.</span>
+        </label>
+        <label class="field">
+          <span class="field-label">Referência (opcional)</span>
+          <input id="rule-reference" type="text" spellcheck="false" placeholder="Link do PR que motivou ou doc do eng-docs">
+        </label>
+        <label class="field">
+          <span class="field-label">Texto da regra</span>
+          <textarea id="rule-body" rows="6" maxlength="2000" placeholder="O que reprovar, o que não reportar e como pedir a correção no comentário." required></textarea>
+        </label>
+      </div>
+      <div class="drawer-foot">
+        <button class="button button-ghost" type="button" id="cancel-rule">Cancelar</button>
+        <button class="button button-primary" type="submit">Salvar regra</button>
+      </div>
+    </form>
   </dialog>
 
   <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
