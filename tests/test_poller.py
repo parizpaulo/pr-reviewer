@@ -1,8 +1,9 @@
 import unittest
+from pathlib import Path
 from unittest import mock
 
 from pr_reviewer import poller
-from pr_reviewer.config import ConfigError
+from pr_reviewer.config import ConfigError, load_config
 from pr_reviewer.gh import GhError
 from pr_reviewer.poller import Verdict, classify_comment, next_cursor, poll_repo
 from pr_reviewer.state import State
@@ -127,6 +128,14 @@ class RelayTest(unittest.TestCase):
     def test_dry_run_does_not_post(self):
         self.poll([make_comment(body="@parizpaulo coderabbit review")], dry_run=True)
         self.gh.post_issue_comment.assert_not_called()
+
+    def test_shipped_configs_relay_coderabbit_and_coderabbitai(self):
+        root = Path(__file__).resolve().parent.parent
+        for name in ("config.toml", "config.example.toml"):
+            relays = load_config(root / name).relays
+            for command in ("review", "approve", "pause"):
+                self.assertEqual(relays[f"@parizpaulo coderabbit {command}"], f"@coderabbitai {command}")
+                self.assertEqual(relays[f"@parizpaulo coderabbitai {command}"], f"@coderabbitai {command}")
 
     def test_relay_cannot_shadow_review_trigger(self):
         with self.assertRaises(ConfigError):

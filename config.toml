@@ -7,6 +7,9 @@ allowlist = ["parizpaulo", "SandroGreenn", "NathanDamaceno", "WenerSantos3", "gu
 "@parizpaulo coderabbit review" = "@coderabbitai review"
 "@parizpaulo coderabbit approve" = "@coderabbitai approve"
 "@parizpaulo coderabbit pause" = "@coderabbitai pause"
+"@parizpaulo coderabbitai review" = "@coderabbitai review"
+"@parizpaulo coderabbitai approve" = "@coderabbitai approve"
+"@parizpaulo coderabbitai pause" = "@coderabbitai pause"
 
 [limits]
 cooldown_minutes = 30
