@@ -198,6 +198,17 @@ Antes de chamar o Claude, o daemon mede o que vai ser revisado (linhas e arquivo
 | Um processo por vez | trava em `data/pr-reviewer.lock`; `run`, `once` e `enqueue` recusam rodar com outro ativo | `__main__.py` |
 | Poll resiliente | comentário malformado ou usuário apagado é pulado sem travar o cursor; timeout do `gh` vira erro tratado | `poller.py`, `gh.py` |
 
+## Regras do time
+
+O que o Paulo reprovaria num review humano e o revisor deixou passar vira regra. Toda regra ativa que vale para o repo (e, se tiver caminhos, para algum arquivo do PR) entra no prompt do review, do daemon e da interface, e vale acima do `nao-reportar.md` do eng-docs.
+
+| Onde | Como |
+|---|---|
+| `review-rules/*.md` | regra versionada, com cabeçalho `title`, `severity` (`BLOQUEIA` ou `AJUSTA`), `repos`, `paths`, `reference` e `active`, seguido do texto; o nome do arquivo é o id |
+| Aba Regras | regra simples criada pela interface, guardada em `review_rules` no `state.db`, com id `ui-<n>`; dá para editar, desativar e excluir |
+
+Cada achado de regra sai com `source` = `regras` e o id da regra, é agrupado por arquivo e entra nos sinais de qualidade como `regra:<id>`. A aba Regras mostra quantos comentários cada regra gerou e a taxa de acerto.
+
 ## Sinais de qualidade
 
 A cada 30 min o daemon acompanha cada comentário publicado nos últimos 21 dias em PR aberto:

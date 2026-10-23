@@ -14,7 +14,7 @@ Segurança:
 Não revise estes arquivos (testes, lockfiles, gerados, assets) e não comente neles:
 {ignored_files}
 Você pode ler os arquivos de teste para saber se o código de produção alterado está coberto.
-{previous_section}
+{previous_section}{rules_section}
 Consolidação:
 - Achado das duas skills sobre o mesmo problema vira um comentário só.
 - Achado da code-review-techfin passa pela mesma barra de evidência e pelo mesmo contraditório da greenn-review antes de entrar. Se a greenn-review manda não reportar (`nao-reportar.md`), não reporte.

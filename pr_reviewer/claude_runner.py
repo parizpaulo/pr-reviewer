@@ -70,7 +70,8 @@ def _bullets(items: list[str]) -> str:
 
 
 def build_prompt(pr: int, head_sha: str, base_ref: str, ignored_files: list[str],
-                 rereview: Rereview | None = None, previous_comments: list[str] = ()) -> str:
+                 rereview: Rereview | None = None, previous_comments: list[str] = (),
+                 rules_section: str = "") -> str:
     if rereview:
         scope = (
             (PROMPTS_DIR / "scope_rereview.md").read_text()
@@ -87,6 +88,7 @@ def build_prompt(pr: int, head_sha: str, base_ref: str, ignored_files: list[str]
         PROMPT_PATH.read_text()
         .replace("{scope_section}", scope)
         .replace("{previous_section}", previous)
+        .replace("{rules_section}", rules_section)
         .replace("{ignored_files}", _bullets(ignored_files))
         .replace("{pr_number}", str(pr))
         .replace("{head_sha}", head_sha)

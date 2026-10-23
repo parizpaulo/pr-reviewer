@@ -5,7 +5,7 @@ import time
 from contextlib import contextmanager
 from pathlib import Path
 
-from . import feedback, gh, messages, notifications
+from . import feedback, gh, messages, notifications, team_rules
 from .claude_runner import ClaudeError, ClaudeResult, Rereview, build_prompt, run_review
 from .config import Config, RepoConfig
 from .diff import parse_pull_files
@@ -125,7 +125,7 @@ class Worker:
                 record["cached"] = True
             else:
                 result = self._run_claude(job, record, repo_config, cwd, pull, head_sha, ignored,
-                                          rereview, choice, cache_path)
+                                          rereview, choice, cache_path, list(changes))
 
         report_path = self._save_report(repo_config, job, head_sha, result.output)
 
@@ -154,10 +154,12 @@ class Worker:
 
     def _run_claude(self, job: Job, record: dict, repo_config: RepoConfig, cwd: Path, pull: dict,
                     head_sha: str, ignored: list[str], rereview: Rereview | None, choice,
-                    cache_path: Path) -> ClaudeResult:
+                    cache_path: Path, reviewed_files: list[str]) -> ClaudeResult:
         previous_comments = self._previous_comments(job) if rereview else []
+        rules = team_rules.applicable(self.state.query, job.repo, reviewed_files)
+        record["rules"] = [rule.id for rule in rules]
         prompt = build_prompt(job.pr, head_sha, pull["base"]["ref"], ignored, rereview,
-                              previous_comments)
+                              previous_comments, team_rules.render(rules))
         self.state.mark_claude_invoked(job.id)
         log.info("%s#%s: rodando claude em %s (%s, tier %s: %s/%s, %s)", job.repo, job.pr,
                  head_sha[:7],

@@ -3,7 +3,7 @@ import threading
 import time
 from typing import Callable
 
-from .. import feedback, gh
+from .. import feedback, gh, team_rules
 from ..claude_runner import ClaudeError, build_prompt, run_review
 from ..config import Config, Tier
 from ..diff import FileDiff, parse_pull_files
@@ -52,7 +52,8 @@ def extract_findings(output: dict, diffs: dict[str, FileDiff],
             start_line = None
         findings.append({
             "kind": "inline", "path": path, "line": line, "start_line": start_line,
-            "severity": comment.get("severity"), "source": comment.get("source"),
+            "severity": comment.get("severity"),
+            "source": team_rules.skill_for(comment.get("rule"), comment.get("source")),
             "title": comment.get("title"), "body": comment["body"].strip(),
             "diff_valid": diff_valid,
         })
@@ -62,7 +63,8 @@ def extract_findings(output: dict, diffs: dict[str, FileDiff],
             continue
         meta = item if isinstance(item, dict) else {}
         findings.append({
-            "kind": "general", "severity": meta.get("severity"), "source": meta.get("source"),
+            "kind": "general", "severity": meta.get("severity"),
+            "source": team_rules.skill_for(meta.get("rule"), meta.get("source")),
             "title": meta.get("title"), "body": body, "diff_valid": False,
         })
     findings.sort(key=lambda item: SEVERITY_ORDER.get(item["severity"], 3))
@@ -149,7 +151,10 @@ class ReviewService:
             with checkout(repo_config, self.config.data_dir, ref.number, head_sha, base_ref,
                           name_prefix="ui-") as cwd:
                 self.store.update_review(review_id, phase="running")
-                prompt = build_prompt(ref.number, head_sha, base_ref, ignored)
+                reviewed = [item["filename"] for item in files if item["filename"] not in ignored]
+                rules = team_rules.applicable(self.store.query, ref.repo, reviewed)
+                prompt = build_prompt(ref.number, head_sha, base_ref, ignored,
+                                      rules_section=team_rules.render(rules))
                 result = self.runner(self.config, tier, cwd, prompt)
 
             findings = extract_findings(result.output, parse_pull_files(files),

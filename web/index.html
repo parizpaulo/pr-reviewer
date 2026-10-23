@@ -27,6 +27,7 @@
       <button class="topnav-link" type="button" data-page="history"><span>Histórico</span></button>
       <button class="topnav-link" type="button" data-page="usage"><span>Uso</span></button>
       <button class="topnav-link" type="button" data-page="quality"><span>Qualidade</span></button>
+      <button class="topnav-link" type="button" data-page="rules"><span>Regras</span></button>
       <button class="topnav-link" type="button" data-page="daemon"><span><i class="health-dot" id="health-dot" data-tone="unknown"></i>Daemon</span></button>
     </nav>
     <span class="topbar-note">Nada vai para o PR sem você clicar em publicar</span>
@@ -119,6 +120,7 @@
                 <option value="greenn-review">greenn-review</option>
                 <option value="code-review-techfin">code-review-techfin</option>
                 <option value="ambas">As duas</option>
+                <option value="regra:">Regras do time</option>
               </select>
             </div>
           </div>
@@ -231,6 +233,50 @@
         <tbody id="quality-rows"></tbody>
       </table>
     </div>
+  </section>
+
+  <section class="page" id="page-rules" hidden aria-labelledby="rules-page-title">
+    <div class="page-head">
+      <div>
+        <h1 id="rules-page-title">Regras</h1>
+        <p>O que você reprovaria num review humano. Toda regra ativa entra no prompt dos reviews do repo e vale acima do que o eng-docs manda não reportar.</p>
+      </div>
+      <button class="button button-primary" type="button" id="new-rule">Nova regra</button>
+    </div>
+    <form class="rule-form" id="rule-form" hidden autocomplete="off">
+      <h2 id="rule-form-title">Nova regra</h2>
+      <label class="field">
+        <span class="field-label">Título</span>
+        <input id="rule-title-input" type="text" maxlength="120" placeholder="Ex.: Comentário que explica o que o código faz" required>
+      </label>
+      <fieldset class="field">
+        <legend class="field-label">Severidade</legend>
+        <div class="segmented" id="rule-severity" role="radiogroup"></div>
+      </fieldset>
+      <fieldset class="field">
+        <legend class="field-label">Repos</legend>
+        <div class="toggle-chips" id="rule-repos"></div>
+        <span class="field-hint" id="rule-repos-hint"></span>
+      </fieldset>
+      <label class="field">
+        <span class="field-label">Caminhos (opcional)</span>
+        <input id="rule-paths" type="text" spellcheck="false" placeholder="src/*, app/*">
+        <span class="field-hint">Separados por vírgula. A regra só entra quando o PR mexe em algum desses caminhos.</span>
+      </label>
+      <label class="field">
+        <span class="field-label">Referência (opcional)</span>
+        <input id="rule-reference" type="text" spellcheck="false" placeholder="Link do PR que motivou ou doc do eng-docs">
+      </label>
+      <label class="field">
+        <span class="field-label">Texto da regra</span>
+        <textarea id="rule-body" rows="6" maxlength="2000" placeholder="O que reprovar, o que não reportar e como pedir a correção no comentário." required></textarea>
+      </label>
+      <div class="rule-form-actions">
+        <button class="button button-ghost" type="button" id="cancel-rule">Cancelar</button>
+        <button class="button button-primary" type="submit">Salvar regra</button>
+      </div>
+    </form>
+    <ol class="rule-list" id="rule-list"></ol>
   </section>
 
   <section class="page" id="page-daemon" hidden aria-labelledby="daemon-page-title">

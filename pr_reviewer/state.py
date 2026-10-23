@@ -70,6 +70,18 @@ CREATE TABLE IF NOT EXISTS posted_comments (
     reply_verdict TEXT,
     reply_reason TEXT
 );
+CREATE TABLE IF NOT EXISTS review_rules (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    title TEXT NOT NULL,
+    severity TEXT NOT NULL,
+    body TEXT NOT NULL,
+    repos TEXT NOT NULL DEFAULT '',
+    paths TEXT NOT NULL DEFAULT '',
+    reference TEXT,
+    active INTEGER NOT NULL DEFAULT 1,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS notifications (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     kind TEXT NOT NULL,

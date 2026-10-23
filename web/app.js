@@ -2,6 +2,7 @@ import * as fx from "./fx.js";
 import { createInsights, formatTokens, tokenBreakdown } from "./insights.js";
 import { createNotifications } from "./notifications.js";
 import { createOps } from "./ops.js";
+import { createRules } from "./rules.js";
 import { ACCENTS, THEMES, init as initSettings, settings, update as updateSettings } from "./settings.js";
 
 const TOKEN = document.querySelector('meta[name="pr-reviewer-token"]').content;
@@ -18,6 +19,10 @@ const STATUS_FILTERS = [
 ];
 const SEVERITY_LABELS = { BLOQUEIA: "Bloqueia", AJUSTA: "Ajusta", "PRE-EXISTENTE": "Pré-existente" };
 const SOURCE_LABELS = { "greenn-review": "greenn-review", "code-review-techfin": "code-review-techfin", ambas: "as duas skills" };
+
+function sourceLabel(source) {
+  return source?.startsWith("regra:") ? `regra ${source.slice(6)}` : SOURCE_LABELS[source] || source;
+}
 const MODEL_LABELS = { haiku: "Haiku", sonnet: "Sonnet", opus: "Opus" };
 const EFFORT_LABELS = { low: "Low", medium: "Medium", high: "High", xhigh: "X-High", max: "Max" };
 const PHASES = [
@@ -400,7 +405,8 @@ function visibleFindings() {
   return state.review.findings.filter((finding) =>
     statusOf(finding) === state.statusFilter
     && (!state.severityFilter || finding.severity === state.severityFilter)
-    && (!state.sourceFilter || finding.source === state.sourceFilter));
+    && (!state.sourceFilter || finding.source === state.sourceFilter
+      || (state.sourceFilter === "regra:" && finding.source?.startsWith("regra:"))));
 }
 
 function allTriaged() {
@@ -492,7 +498,7 @@ function renderFinding(finding) {
         SEVERITY_MASCOTS[finding.severity] ? mascot(`${SEVERITY_MASCOTS[finding.severity]}-face`) : null,
         SEVERITY_LABELS[finding.severity] || "Sem severidade"),
       h("span", { class: "finding-title" }, finding.title || (finding.kind === "general" ? "Apontamento geral" : "Finding")),
-      finding.source ? h("span", { class: "finding-source" }, SOURCE_LABELS[finding.source] || finding.source) : null),
+      finding.source ? h("span", { class: "finding-source" }, sourceLabel(finding.source)) : null),
     h("div", { class: "finding-location" },
       location ? h("span", { class: "location-path mono" }, location) : null,
       diffUrl ? h("a", { class: "diff-link", href: diffUrl, target: "_blank", rel: "noreferrer" }, finding.path ? "Ver no diff ↗" : "Ver arquivos do PR ↗") : null,
@@ -706,8 +712,9 @@ function openSettings() {
   renderSettings();
 }
 
-const PAGES = ["review", "history", "usage", "quality", "daemon"];
+const PAGES = ["review", "history", "usage", "quality", "rules", "daemon"];
 let insights;
+let rules;
 let ops;
 
 function showPage(page, updateHash = true) {
@@ -723,6 +730,7 @@ function showPage(page, updateHash = true) {
   if (page === "history") insights.loadHistoryPage();
   if (page === "usage") insights.loadUsagePage();
   if (page === "quality") insights.loadQualityPage();
+  if (page === "rules") rules.loadRulesPage();
   if (page === "daemon") ops.loadDaemonPage();
 }
 
@@ -737,6 +745,8 @@ async function init() {
   insights = createInsights({ api, h, renderSegmented, toast, openReview, money, renderMarkdown });
   ops = createOps({ api, h, toast, money, mascot });
   ops.start();
+  rules = createRules({ api, h, toast, renderSegmented });
+  rules.start();
   createNotifications({ api, h, toast }).start();
   window.addEventListener("hashchange", routeFromHash);
   $("toggle-pause").addEventListener("click", () => ops.togglePause());

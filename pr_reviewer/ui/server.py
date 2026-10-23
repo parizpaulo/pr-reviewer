@@ -10,7 +10,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
-from .. import digest, feedback, notifications
+from .. import digest, feedback, notifications, team_rules
 from ..config import PROJECT_ROOT
 from . import daemon_status, insights
 from .service import ReviewService, UiError
@@ -26,6 +26,7 @@ STATIC_FILES = {
     "insights.js": JS,
     "ops.js": JS,
     "notifications.js": JS,
+    "rules.js": JS,
     "settings.js": JS,
     "theme-boot.js": JS,
     "vendor/motion.js": JS,
@@ -41,6 +42,7 @@ ICON_ROUTE = re.compile(r"^icons/([a-z]+(?:-face)?)\.png$")
 DIGEST_ROUTE = re.compile(r"^/api/digests/(\d{4}-W\d{2})$")
 REVIEW_ROUTE = re.compile(r"^/api/reviews/(\d+)$")
 FINDING_ROUTE = re.compile(r"^/api/findings/(\d+)$")
+RULE_ROUTE = re.compile(r"^/api/rules/(ui-\d+)$")
 PUBLISH_ROUTE = re.compile(r"^/api/findings/(\d+)/publish$")
 
 
@@ -109,6 +111,9 @@ def make_handler(service: ReviewService, token: str, port: int):
         def do_PATCH(self) -> None:
             self._api("PATCH", self.path.split("?", 1)[0])
 
+        def do_DELETE(self) -> None:
+            self._api("DELETE", self.path.split("?", 1)[0])
+
         def _static(self, path: str) -> None:
             if not self._trusted_origin():
                 return self._error(HTTPStatus.FORBIDDEN, "origem não permitida")
@@ -132,12 +137,26 @@ def make_handler(service: ReviewService, token: str, port: int):
                 status, payload = self._route(method, path)
             except UiError as error:
                 return self._error(error.status, str(error))
-            except insights.InvalidPeriod as error:
+            except (insights.InvalidPeriod, team_rules.InvalidRule) as error:
                 return self._error(HTTPStatus.BAD_REQUEST, str(error))
+            except LookupError:
+                return self._error(HTTPStatus.NOT_FOUND, "não encontrado")
             except Exception:
                 log.exception("ui: erro em %s %s", method, path)
                 return self._error(HTTPStatus.INTERNAL_SERVER_ERROR, "erro interno, veja o log")
             self._json(status, payload)
+
+        def _repos(self) -> tuple[str, ...]:
+            return tuple(repo.name for repo in service.config.repos)
+
+        def _rules(self) -> dict:
+            hits = team_rules.stats(service.store.query)
+            return {
+                "rules": [{**rule.as_dict(), "stats": hits.get(rule.id)}
+                          for rule in team_rules.all_rules(service.store.query)],
+                "repos": [name.split("/")[-1] for name in self._repos()],
+                "severities": list(team_rules.SEVERITIES),
+            }
 
         def _arg(self, name: str) -> str | None:
             return self.query.get(name, [None])[0]
@@ -162,6 +181,17 @@ def make_handler(service: ReviewService, token: str, port: int):
             if method == "POST" and path == "/api/daemon/pause":
                 daemon_status.set_paused(service.store, bool(self._read_json().get("paused")))
                 return HTTPStatus.OK, daemon_status.snapshot(service.config, service.store)
+            if method == "GET" and path == "/api/rules":
+                return HTTPStatus.OK, self._rules()
+            if method == "POST" and path == "/api/rules":
+                team_rules.create(service.store.query, self._read_json(), self._repos())
+                return HTTPStatus.CREATED, self._rules()
+            if method == "PATCH" and (match := RULE_ROUTE.match(path)):
+                team_rules.update(service.store.query, match.group(1), self._read_json(), self._repos())
+                return HTTPStatus.OK, self._rules()
+            if method == "DELETE" and (match := RULE_ROUTE.match(path)):
+                team_rules.delete(service.store.query, match.group(1))
+                return HTTPStatus.OK, self._rules()
             if method == "GET" and path == "/api/notifications":
                 return HTTPStatus.OK, notifications.recent(service.store.query, service.store.execute)
             if method == "POST" and path == "/api/notifications/read":

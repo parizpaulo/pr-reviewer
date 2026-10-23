@@ -1,7 +1,7 @@
 import re
 from dataclasses import dataclass, field
 
-from . import messages
+from . import messages, team_rules
 from .diff import FileDiff
 from .rules import is_ignored
 from .security import find_secrets, neutralize_mentions
@@ -106,7 +106,7 @@ def build_review(output: dict, diffs: dict[str, FileDiff], head_sha: str,
             inline.update(start_line=start_line, start_side="RIGHT")
         inline_comments.append(inline)
         plan.inline_meta.append({"path": path, "line": line, "severity": comment.get("severity"),
-                                 "skill": comment.get("source")})
+                                 "skill": team_rules.skill_for(comment.get("rule"), comment.get("source"))})
 
     plan.inline = len(inline_comments)
     if inline_comments or body_items:
