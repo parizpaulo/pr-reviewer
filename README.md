@@ -92,6 +92,7 @@ loginctl enable-linger "$USER"            # opcional: roda sem sessão aberta
 | Comentário processado uma vez | cada comentário dispara no máximo um job; editar o comentário não redispara | — |
 | Histórico ignorado | no primeiro poll de cada repo o cursor começa em "agora" | `reset-cursor [repo]` |
 | Máquina desligada | comandos feitos com o daemon parado são pegos no próximo poll | `poll_interval_seconds` |
+| Repasse para o CodeRabbit | `@parizpaulo coderabbit review`, `approve` ou `pause` de alguém da allowlist faz a conta do Paulo comentar `@coderabbitai review`, `approve` ou `pause` no mesmo PR; não cria job, não conta nos limites e roda mesmo com o daemon pausado; se o GitHub recusar, tenta de novo no próximo poll | `[relays]` |
 
 ### Limites
 

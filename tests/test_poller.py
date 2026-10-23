@@ -2,6 +2,8 @@ import unittest
 from unittest import mock
 
 from pr_reviewer import poller
+from pr_reviewer.config import ConfigError
+from pr_reviewer.gh import GhError
 from pr_reviewer.poller import Verdict, classify_comment, next_cursor, poll_repo
 from pr_reviewer.state import State
 
@@ -81,6 +83,54 @@ class PollRepoTest(unittest.TestCase):
         comments = [make_comment(comment_id=1, body="lgtm"),
                     make_comment(comment_id=2, login="stranger")]
         self.assertEqual(self.poll(comments), [])
+
+
+
+RELAYS = {"relays": {"@parizpaulo coderabbit review": "@coderabbitai review",
+                     "@parizpaulo coderabbit pause": "@coderabbitai pause"}}
+
+
+class RelayTest(unittest.TestCase):
+    def setUp(self):
+        self.config = make_config(**RELAYS)
+        self.state = State(":memory:")
+        self.state.set_cursor("org/repo", "2026-10-21T11:00:00Z")
+        self.gh = mock.patch.object(poller, "gh").start()
+        self.addCleanup(mock.patch.stopall)
+
+    def poll(self, comments, dry_run=False):
+        self.gh.list_issue_comments.return_value = comments
+        return poll_repo("org/repo", self.config, self.state, dry_run)
+
+    def test_relay_command_posts_reply_once_without_job(self):
+        comment = make_comment(comment_id=9, body="  @ParizPaulo  CodeRabbit review ", pr=42)
+        self.assertEqual(self.poll([comment]), [])
+        self.poll([comment])
+        self.gh.post_issue_comment.assert_called_once_with("org/repo", 42, "@coderabbitai review")
+        self.assertTrue(self.state.is_comment_processed(9))
+        self.assertEqual(self.state.summary()["jobs"], {})
+
+    def test_relay_respects_allowlist_and_exact_text(self):
+        self.poll([make_comment(comment_id=1, body="@parizpaulo coderabbit pause", login="stranger"),
+                   make_comment(comment_id=2, body="@parizpaulo coderabbit pause por favor"),
+                   make_comment(comment_id=3, body="@parizpaulo coderabbit resume")])
+        self.gh.post_issue_comment.assert_not_called()
+
+    def test_failed_post_is_retried_on_next_poll(self):
+        self.gh.GhError = GhError
+        self.gh.post_issue_comment.side_effect = GhError(["api"], 1, "HTTP 502")
+        comment = make_comment(comment_id=5, body="@parizpaulo coderabbit pause")
+        with self.assertRaises(GhError):
+            self.poll([comment])
+        self.assertFalse(self.state.is_comment_processed(5))
+
+    def test_dry_run_does_not_post(self):
+        self.poll([make_comment(body="@parizpaulo coderabbit review")], dry_run=True)
+        self.gh.post_issue_comment.assert_not_called()
+
+    def test_relay_cannot_shadow_review_trigger(self):
+        with self.assertRaises(ConfigError):
+            make_config(relays={"@parizpaulo review": "@coderabbitai review"})
 
 
 if __name__ == "__main__":

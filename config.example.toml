@@ -3,6 +3,11 @@ trigger = "@parizpaulo review"
 poll_interval_seconds = 90
 allowlist = ["parizpaulo"]
 
+[relays]
+"@parizpaulo coderabbit review" = "@coderabbitai review"
+"@parizpaulo coderabbit approve" = "@coderabbitai approve"
+"@parizpaulo coderabbit pause" = "@coderabbitai pause"
+
 [limits]
 cooldown_minutes = 30
 daily_reviews = 10

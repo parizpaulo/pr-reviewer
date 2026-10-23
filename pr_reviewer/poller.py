@@ -16,6 +16,7 @@ PULL_URL = re.compile(r"/pull/(\d+)(?:#|$)")
 
 class Verdict(Enum):
     TRIGGER = "trigger"
+    RELAY = "relay"
     NOT_PULL_REQUEST = "not_pull_request"
     NOT_COMMAND = "not_command"
     NOT_ALLOWED = "not_allowed"
@@ -25,6 +26,7 @@ class Verdict(Enum):
 class Classification:
     verdict: Verdict
     pr: int | None = None
+    reply: str | None = None
 
 
 def comment_author(comment: dict) -> str:
@@ -36,11 +38,27 @@ def classify_comment(comment: dict, config: Config) -> Classification:
     if not match:
         return Classification(Verdict.NOT_PULL_REQUEST)
     pr = int(match.group(1))
-    if (comment.get("body") or "").strip().lower() != config.trigger.lower():
+    body = " ".join((comment.get("body") or "").split()).lower()
+    reply = config.relays.get(body)
+    if body != config.trigger.lower() and reply is None:
         return Classification(Verdict.NOT_COMMAND, pr)
     if comment_author(comment).lower() not in config.allowlist:
         return Classification(Verdict.NOT_ALLOWED, pr)
+    if reply is not None:
+        return Classification(Verdict.RELAY, pr, reply)
     return Classification(Verdict.TRIGGER, pr)
+
+
+def relay(repo: str, comment: dict, classification: Classification, state: State, dry_run: bool) -> None:
+    user = comment_author(comment)
+    if dry_run:
+        log.info("[dry-run] %s#%s: comentaria %r a pedido de %s", repo, classification.pr,
+                 classification.reply, user)
+        return
+    gh.post_issue_comment(repo, classification.pr, classification.reply)
+    state.mark_comment_processed(comment["id"], repo, classification.pr, user, "relay")
+    log.info("%s#%s: comentou %r a pedido de %s (comentário %s)", repo, classification.pr,
+             classification.reply, user, comment["id"])
 
 
 def next_cursor(current: str, comments: list[dict]) -> str:
@@ -68,12 +86,15 @@ def poll_repo(repo: str, config: Config, state: State, dry_run: bool = False) ->
             log.warning("%s: comentário %s ignorado (formato inesperado: %s)",
                         repo, comment.get("id"), error)
             continue
-        if classification.verdict is not Verdict.TRIGGER:
+        if classification.verdict not in (Verdict.TRIGGER, Verdict.RELAY):
             if classification.verdict is Verdict.NOT_ALLOWED:
                 log.info("%s#%s: comando de %s ignorado (fora da allowlist)",
                          repo, classification.pr, comment_author(comment))
             continue
         if state.is_comment_processed(comment["id"]):
+            continue
+        if classification.verdict is Verdict.RELAY:
+            relay(repo, comment, classification, state, dry_run)
             continue
 
         user = comment_author(comment)

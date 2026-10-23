@@ -65,6 +65,7 @@ class Config:
     selection: Selection = field(default_factory=Selection)
     ignore_globs: tuple[str, ...] = ()
     data_dir: Path = PROJECT_ROOT / "data"
+    relays: dict[str, str] = field(default_factory=dict)
 
     def repo(self, name: str) -> RepoConfig | None:
         return next((repo for repo in self.repos if repo.name == name), None)
@@ -117,6 +118,12 @@ def parse_config(raw: dict) -> Config:
         if name is not None and name not in tier_names:
             raise ConfigError(f"[selection] aponta para tier inexistente: {name}")
 
+    relays = {command.strip().lower(): reply.strip() for command, reply in raw.get("relays", {}).items()}
+    if raw["trigger"].strip().lower() in relays:
+        raise ConfigError("[relays] não pode repetir o trigger do review")
+    if any(not command or not reply for command, reply in relays.items()):
+        raise ConfigError("[relays] com comando ou resposta vazia")
+
     return Config(
         github_user=raw["github_user"],
         trigger=raw["trigger"].strip(),
@@ -129,4 +136,5 @@ def parse_config(raw: dict) -> Config:
         selection=selection,
         ignore_globs=tuple(raw.get("ignore", {}).get("globs", ())),
         data_dir=data_dir,
+        relays=relays,
     )
