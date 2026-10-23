@@ -780,6 +780,7 @@ textarea[readonly] { border-color: var(--border); color: var(--muted); resize: n
 .source-badge[data-source="ui"] { background: color-mix(in srgb, var(--tone-orange) 16%, transparent); color: var(--tone-orange); }
 
 .rankings { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 16px; align-items: start; }
+.rankings-even { align-items: stretch; }
 .ranking { border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--surface); padding: 16px 16px 8px; }
 .ranking h2 { font-size: 14px; font-weight: 600; margin-bottom: 8px; }
 .ranking-list { list-style: none; margin: 0; padding: 0; }

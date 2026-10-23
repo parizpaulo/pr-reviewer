@@ -247,7 +247,7 @@ export function createInsights({ api, h, renderSegmented, toast, openReview, ope
       toast(error.message, "error");
       return;
     }
-    const { totals, curation } = report;
+    const { totals } = report;
     document.getElementById("quality-checked").textContent = report.last_checked_at
       ? `Sinais lidos em ${dateTime.format(new Date(report.last_checked_at))}` : "Sinais ainda não lidos";
     document.getElementById("quality-stats").replaceChildren(
@@ -257,8 +257,6 @@ export function createInsights({ api, h, renderSegmented, toast, openReview, ope
       stat("Contestados", whole.format(totals.rejected)),
       stat("Ignorados", whole.format(totals.ignored), "PR fechou sem correção nem resposta"),
       stat("Aguardando", whole.format(totals.pending), "PR ainda aberto, sem correção nem resposta"),
-      stat("Descartados na curadoria", curation.generated ? `${curation.discarded}/${curation.generated}` : "—",
-        "Findings da interface que você descartou antes de publicar"),
     );
     document.getElementById("quality-groups").replaceChildren(
       qualityTable("Por skill", report.by_skill),
