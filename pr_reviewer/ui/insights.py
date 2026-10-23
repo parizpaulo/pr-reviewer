@@ -85,6 +85,7 @@ def usage(store: UiStore, github_user: str, start: str | None, end: str | None) 
             "ui": sum(1 for row in rows if row["source"] == "ui"),
             "prs": len({(row["repo"], row["pr"]) for row in rows}),
             "tokens": sum(row["tokens"] or 0 for row in rows),
+            "cache_read_tokens": sum(row["cache_read_tokens"] or 0 for row in rows),
             "cost_usd": round(sum(row["cost_usd"] or 0 for row in rows), 4),
             "comments": sum(row["comments"] or 0 for row in rows),
         },

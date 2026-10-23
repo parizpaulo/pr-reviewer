@@ -21,9 +21,15 @@ export function formatTokens(value) {
   return value === null || value === undefined ? "—" : compact.format(value);
 }
 
+const TOKENS_EXPLAINED = "Soma de todas as chamadas do review. A cada passo o contexto inteiro é reenviado, então a maior parte é releitura do cache, que custa cerca de 10% da entrada normal.";
+
 export function tokenBreakdown(row) {
   if (row.input_tokens === null || row.input_tokens === undefined) return "Tokens não registrados para este review";
+  const fresh = (row.input_tokens || 0) + (row.output_tokens || 0) + (row.cache_write_tokens || 0);
   return [
+    `Novos: ${whole.format(fresh)}`,
+    `Relidos do cache: ${whole.format(row.cache_read_tokens || 0)}`,
+    "",
     `Entrada: ${whole.format(row.input_tokens || 0)}`,
     `Saída: ${whole.format(row.output_tokens || 0)}`,
     `Cache lido: ${whole.format(row.cache_read_tokens || 0)}`,
@@ -96,8 +102,15 @@ export function createInsights({ api, h, renderSegmented, toast, openReview, mon
     }
   }
 
-  function stat(label, value, title) {
-    return h("div", { class: "stat", title }, h("span", { class: "stat-label" }, label), h("span", { class: "stat-value" }, value));
+  function stat(label, value, title, sub) {
+    return h("div", { class: "stat", title }, h("span", { class: "stat-label" }, label), h("span", { class: "stat-value" }, value),
+      sub ? h("span", { class: "stat-sub" }, sub) : null);
+  }
+
+  function tokenStat(total, cached) {
+    if (!total) return stat("Tokens processados", "—", "Nenhum review do período tem tokens registrados");
+    return stat("Tokens processados", formatTokens(total), `${whole.format(total)} tokens. ${TOKENS_EXPLAINED}`,
+      `${formatTokens(total - cached)} novos, ${formatTokens(cached)} relidos do cache`);
   }
 
   function query(page, extra = {}) {
@@ -121,7 +134,7 @@ export function createInsights({ api, h, renderSegmented, toast, openReview, mon
     document.getElementById("history-stats").replaceChildren(
       stat("Reviews", whole.format(rows.length)),
       stat("PRs", whole.format(new Set(rows.map((row) => `${row.repo}#${row.pr}`)).size)),
-      stat("Tokens", formatTokens(tokens), tokens === null ? "Nenhum review do período tem tokens registrados" : `${whole.format(tokens)} tokens`),
+      tokenStat(tokens, rows.reduce((sum, row) => sum + (row.cache_read_tokens || 0), 0)),
       stat("Custo", money(cost)),
     );
     const body = document.getElementById("history-rows");
@@ -196,7 +209,7 @@ export function createInsights({ api, h, renderSegmented, toast, openReview, mon
       stat("PRs", whole.format(totals.prs)),
       stat("Devs pedindo", whole.format(report.requesters.length)),
       stat("Projetos", whole.format(report.repos.length)),
-      stat("Tokens", totals.tokens ? formatTokens(totals.tokens) : "—", totals.tokens ? `${whole.format(totals.tokens)} tokens` : "Nenhum review do período tem tokens registrados"),
+      tokenStat(totals.tokens, totals.cache_read_tokens),
       stat("Custo", money(totals.cost_usd)),
     );
     const detail = (item) => `${item.reviews} reviews em ${item.prs} PRs, ${whole.format(item.tokens)} tokens, ${money(item.cost_usd)}`;
