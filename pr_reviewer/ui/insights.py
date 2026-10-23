@@ -141,3 +141,18 @@ def quality(store: UiStore, start: str | None, end: str | None) -> dict:
         "last_checked_at": last_check,
         "comments": sorted(rows, key=lambda row: row["posted_at"], reverse=True)[:50],
     }
+
+
+RECENT_AUTO_SQL = f"""
+SELECT 'auto' AS source, NULL AS id, repo, pr, title, model, effort, 'done' AS status, cost_usd,
+       CASE WHEN {HAS_TOKENS_SQL} THEN {TOKENS_SQL} END AS total_tokens, finished_at AS created_at,
+       NULL AS findings, n_comments AS posted, review_id, requester
+FROM reviews ORDER BY finished_at DESC LIMIT ?
+"""
+
+
+def recent(store: UiStore, limit: int = 30) -> list[dict]:
+    rows = [{**row, "source": "ui", "review_id": None, "requester": None} for row in store.list_reviews(limit)]
+    rows += store.query(RECENT_AUTO_SQL, (limit,))
+    rows.sort(key=lambda row: row["created_at"] or "", reverse=True)
+    return rows[:limit]

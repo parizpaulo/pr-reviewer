@@ -1,3 +1,4 @@
+import json
 import tempfile
 import unittest
 from datetime import date, datetime, timedelta
@@ -183,6 +184,20 @@ class DaemonStatusTest(unittest.TestCase):
         self.assertIn("gh está sem login", texts)
         self.assertIn("pausado", texts)
         self.assertTrue(self.state.is_paused())
+
+    def test_activity_lists_daemon_job_and_ui_review_in_progress(self):
+        self.assertEqual(self.snapshot()["activity"], [])
+        job = self.state.enqueue_job("org/repo", 7, 70)
+        self.state.mark_comment_processed(70, "org/repo", 7, "dev1", "trigger")
+        self.state.execute("INSERT INTO notifications (kind, comment_id, repo, pr, title, created_at) "
+                           "VALUES ('review_requested', 70, 'org/repo', 7, 'Fix pix', '2026-10-23T10:00:00Z')")
+        self.state.set_status("running_job", json.dumps({"id": job, "repo": "org/repo", "pr": 7,
+                                                         "started_at": "2026-10-23T10:00:00Z"}))
+        ui_id = self.store.create_review("org/repo", 8, "u", "sonnet", "low", 1.0)
+        activity = self.snapshot()["activity"]
+        self.assertEqual([(item["source"], item["pr"]) for item in activity], [("auto", 7), ("ui", 8)])
+        self.assertEqual((activity[0]["title"], activity[0]["requester"]), ("Fix pix", "dev1"))
+        self.assertEqual(activity[1]["ui_id"], ui_id)
 
     def test_stale_poll_is_reported(self):
         self.state.set_status("last_poll_at", to_iso(utc_now() - timedelta(minutes=30)))

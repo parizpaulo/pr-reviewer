@@ -57,6 +57,15 @@ class InsightsTest(unittest.TestCase):
         failed = self.store.create_review("org/back", 5, "u", "sonnet", "low", 1.0)
         self.store.update_review(failed, status="error")
 
+    def test_recent_lists_ui_and_auto_reviews_newest_first(self):
+        rows = insights.recent(self.store)
+        self.assertEqual({(row["source"], row["pr"]) for row in rows},
+                         {("auto", 1), ("auto", 2), ("auto", 3), ("ui", 4), ("ui", 5)})
+        self.assertEqual(rows[-1]["pr"], 3)
+        auto = next(row for row in rows if row["source"] == "auto" and row["pr"] == 1)
+        self.assertEqual((auto["review_id"], auto["posted"], auto["status"], auto["total_tokens"]), (9, 2, "done", 400))
+        self.assertEqual(len(insights.recent(self.store, limit=2)), 2)
+
     def test_history_merges_sources_inside_period(self):
         rows = insights.history(self.store, "me", self.today, self.today)
         self.assertEqual(sorted((row["source"], row["pr"]) for row in rows),

@@ -39,6 +39,24 @@ def _gh_ok() -> bool:
     return result.returncode == 0
 
 
+def activity(store: UiStore, running: dict | None) -> list[dict]:
+    items = []
+    if running:
+        job = store.query(
+            "SELECT c.user AS requester, (SELECT n.title FROM notifications n WHERE n.comment_id = j.comment_id) AS title "
+            "FROM jobs j LEFT JOIN processed_comments c ON c.comment_id = j.comment_id WHERE j.id = ?",
+            (running["id"],))
+        details = job[0] if job else {}
+        items.append({"source": "auto", "repo": running["repo"], "pr": running["pr"],
+                      "started_at": running.get("started_at"), "title": details.get("title"),
+                      "requester": details.get("requester"), "ui_id": None})
+    for review in store.query("SELECT id, repo, pr, title, created_at FROM ui_reviews "
+                              "WHERE status IN ('queued', 'running') ORDER BY id"):
+        items.append({"source": "ui", "repo": review["repo"], "pr": review["pr"], "started_at": review["created_at"],
+                      "title": review["title"], "requester": None, "ui_id": review["id"]})
+    return items
+
+
 def snapshot(config: Config, store: UiStore) -> dict:
     status = {row["key"]: row["value"] for row in store.query("SELECT key, value FROM daemon_status")}
     value = status.get
@@ -75,6 +93,7 @@ def snapshot(config: Config, store: UiStore) -> dict:
         alerts.append({"tone": "warning", "text": "Orçamento diário quase no fim: reviews novos podem ser recusados."})
 
     return {
+        "activity": activity(store, running),
         "service": service,
         "paused": paused,
         "started_at": value("started_at"),

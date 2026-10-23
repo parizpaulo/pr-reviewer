@@ -168,6 +168,8 @@ def make_handler(service: ReviewService, token: str, port: int):
                 return HTTPStatus.OK, service.preview(self._read_json().get("url", ""))
             if method == "GET" and path == "/api/reviews":
                 return HTTPStatus.OK, service.store.list_reviews()
+            if method == "GET" and path == "/api/recent":
+                return HTTPStatus.OK, insights.recent(service.store)
             if method == "GET" and path == "/api/history":
                 return HTTPStatus.OK, insights.history(service.store, service.config.github_user,
                                                        self._arg("from"), self._arg("to"),

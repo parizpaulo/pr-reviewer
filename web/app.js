@@ -263,35 +263,45 @@ async function onStart(event) {
     state.statusFilter = "pending";
     await openReview(id);
     loadHistory();
+    ops.refresh();
   } catch (error) {
     showFormError(error.message);
     renderLauncher();
   }
 }
 
+function autoReviewUrl(review) {
+  const anchor = review.review_id ? `#pullrequestreview-${review.review_id}` : "";
+  return `https://github.com/${review.repo}/pull/${review.pr}${anchor}`;
+}
+
+function railItem(review) {
+  const isAuto = review.source === "auto";
+  const sub = [`${shortRepo(review.repo)}#${review.pr}`, review.model && `${review.model}/${review.effort}`,
+    review.total_tokens ? `${formatTokens(review.total_tokens)} tokens` : null].filter(Boolean).join("  ");
+  const content = [
+    h("span", { class: "status-dot", "data-status": review.status }),
+    h("span", { class: "history-name" },
+      review.title || `${shortRepo(review.repo)}#${review.pr}`,
+      h("span", { class: "history-sub" }, h("span", { class: "history-source", "data-source": review.source }, isAuto ? "auto" : "interface"), sub)),
+    h("span", { class: "history-cost", title: isAuto ? `${review.posted || 0} comentários no PR` : `${review.posted || 0} de ${review.findings || 0} findings publicados` },
+      review.status === "error" ? "erro" : money(review.cost_usd)),
+  ];
+  if (isAuto) {
+    return h("a", { class: "history-item", href: autoReviewUrl(review), target: "_blank", rel: "noreferrer", title: "Abrir o review no GitHub" }, ...content);
+  }
+  return h("button", { type: "button", class: "history-item", "aria-current": String(review.id === state.reviewId), onclick: () => openReview(review.id) }, ...content);
+}
+
 async function loadHistory() {
   try {
-    const reviews = await api("GET", "/api/reviews");
+    const reviews = await api("GET", "/api/recent");
     const list = $("history");
     if (!reviews.length) {
-      list.replaceChildren(h("li", { class: "history-empty" }, "Os reviews que você rodar aparecem aqui."));
+      list.replaceChildren(h("li", { class: "history-empty" }, "Os reviews automáticos e os que você rodar aparecem aqui."));
       return;
     }
-    list.replaceChildren(...reviews.map((review) => h("li", {},
-      h("button", {
-        type: "button",
-        class: "history-item",
-        "aria-current": String(review.id === state.reviewId),
-        onclick: () => openReview(review.id),
-      },
-      h("span", { class: "status-dot", "data-status": review.status }),
-      h("span", { class: "history-name" },
-        review.title || `${shortRepo(review.repo)}#${review.pr}`,
-        h("span", { class: "history-sub" },
-          `${shortRepo(review.repo)}#${review.pr}  ${review.model}/${review.effort}${review.total_tokens ? `  ${formatTokens(review.total_tokens)} tokens` : ""}`)),
-      h("span", { class: "history-cost", title: `${review.posted || 0} de ${review.findings || 0} findings publicados` },
-        review.status === "error" ? "erro" : money(review.cost_usd))),
-    )));
+    list.replaceChildren(...reviews.map((review) => h("li", {}, railItem(review))));
   } catch (error) {
     toast(error.message, "error");
   }
@@ -743,7 +753,7 @@ function routeFromHash() {
 
 async function init() {
   insights = createInsights({ api, h, renderSegmented, toast, openReview, money, renderMarkdown });
-  ops = createOps({ api, h, toast, money, mascot });
+  ops = createOps({ api, h, toast, money, mascot, openReview, onActivityEnd: loadHistory });
   ops.start();
   rules = createRules({ api, h, toast, renderSegmented });
   rules.start();

@@ -1,4 +1,5 @@
 const POLL_MS = 30000;
+const ACTIVE_POLL_MS = 8000;
 const SERVICE_LABELS = { active: "Rodando", inactive: "Parado", failed: "Falhou", activating: "Subindo", unknown: "Desconhecido" };
 const relative = new Intl.RelativeTimeFormat("pt-BR", { numeric: "auto" });
 
@@ -11,9 +12,30 @@ export function ago(iso) {
   return relative.format(Math.round(seconds / 86400), "day");
 }
 
-export function createOps({ api, h, toast, money, mascot }) {
+export function createOps({ api, h, toast, money, mascot, openReview, onActivityEnd }) {
   let snapshot = null;
   let timer;
+  let activeCount = 0;
+
+  function renderActivity(items) {
+    const banner = document.getElementById("activity-banner");
+    banner.hidden = !items.length;
+    banner.replaceChildren(...items.map((item) => {
+      const pull = `${item.repo.split("/")[1]}#${item.pr}`;
+      const who = item.source === "auto"
+        ? `review automático${item.requester ? ` pedido por ${item.requester}` : ""}`
+        : "review pela interface";
+      const action = item.source === "ui"
+        ? h("button", { type: "button", class: "activity-link", onclick: () => openReview(item.ui_id) }, "Acompanhar")
+        : h("a", { class: "activity-link", href: `https://github.com/${item.repo}/pull/${item.pr}`, target: "_blank", rel: "noreferrer" }, "Abrir PR");
+      return h("p", { class: "activity-line" },
+        mascot("spiral", "spinning"),
+        h("span", { class: "activity-text" },
+          h("span", { class: "mono" }, pull), ` em ${who}, começou ${ago(item.started_at)}`,
+          item.title ? h("span", { class: "activity-title" }, item.title) : null),
+        action);
+    }));
+  }
 
   function tone(data) {
     if (data.alerts.some((alert) => alert.tone === "danger")) return "danger";
@@ -72,7 +94,19 @@ export function createOps({ api, h, toast, money, mascot }) {
       return;
     }
     renderBanner(snapshot);
+    renderActivity(snapshot.activity || []);
+    const count = (snapshot.activity || []).length;
+    if (count < activeCount) onActivityEnd();
+    activeCount = count;
     if (!document.getElementById("page-daemon").hidden) renderPage(snapshot);
+  }
+
+  function schedule() {
+    clearTimeout(timer);
+    timer = setTimeout(async () => {
+      await refresh();
+      schedule();
+    }, activeCount ? ACTIVE_POLL_MS : POLL_MS);
   }
 
   async function togglePause() {
@@ -87,11 +121,15 @@ export function createOps({ api, h, toast, money, mascot }) {
     }
   }
 
-  function start() {
-    refresh();
-    clearInterval(timer);
-    timer = setInterval(refresh, POLL_MS);
+  async function start() {
+    await refresh();
+    schedule();
   }
 
-  return { start, refresh, togglePause, loadDaemonPage: refresh };
+  async function refreshNow() {
+    await refresh();
+    schedule();
+  }
+
+  return { start, refresh: refreshNow, togglePause, loadDaemonPage: refreshNow };
 }
