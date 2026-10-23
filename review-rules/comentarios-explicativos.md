@@ -1,6 +1,6 @@
 ---
 title: Comentário que explica o que o código faz
-severity: BLOQUEIA
+severity: AJUSTA
 reference: https://github.com/greenn-company/greenn-adm/pull/2528
 ---
 O código novo ou alterado não pode vir com comentários que explicam o que ele faz. O padrão do time é zero comentário novo: quem lê entende pelo nome da variável, da função ou do tipo.
