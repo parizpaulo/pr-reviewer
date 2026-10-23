@@ -1,5 +1,5 @@
 import * as fx from "./fx.js";
-import { createInsights, formatTokens, tokenBreakdown } from "./insights.js";
+import { OUTCOMES, createInsights, formatTokens, tokenBreakdown } from "./insights.js";
 import { createNotifications } from "./notifications.js";
 import { createOps } from "./ops.js";
 import { createRules } from "./rules.js";
@@ -38,6 +38,7 @@ const state = {
   suggested: null,
   previewUrl: "",
   reviewId: null,
+  autoId: null,
   review: null,
   statusFilter: "pending",
   severityFilter: "",
@@ -270,11 +271,6 @@ async function onStart(event) {
   }
 }
 
-function autoReviewUrl(review) {
-  const anchor = review.review_id ? `#pullrequestreview-${review.review_id}` : "";
-  return `https://github.com/${review.repo}/pull/${review.pr}${anchor}`;
-}
-
 function railItem(review) {
   const isAuto = review.source === "auto";
   const sub = [`${shortRepo(review.repo)}#${review.pr}`, review.model && `${review.model}/${review.effort}`,
@@ -287,10 +283,13 @@ function railItem(review) {
     h("span", { class: "history-cost", title: isAuto ? `${review.posted || 0} comentários no PR` : `${review.posted || 0} de ${review.findings || 0} findings publicados` },
       review.status === "error" ? "erro" : money(review.cost_usd)),
   ];
-  if (isAuto) {
-    return h("a", { class: "history-item", href: autoReviewUrl(review), target: "_blank", rel: "noreferrer", title: "Abrir o review no GitHub" }, ...content);
-  }
-  return h("button", { type: "button", class: "history-item", "aria-current": String(review.id === state.reviewId), onclick: () => openReview(review.id) }, ...content);
+  const current = isAuto ? review.id === state.autoId : review.id === state.reviewId;
+  return h("button", {
+    type: "button",
+    class: "history-item",
+    "aria-current": String(current),
+    onclick: () => (isAuto ? openAutoReview(review.id) : openReview(review.id)),
+  }, ...content);
 }
 
 async function loadHistory() {
@@ -309,10 +308,33 @@ async function loadHistory() {
 
 async function openReview(id) {
   clearTimeout(state.pollTimer);
+  if (state.autoId) state.statusFilter = "pending";
+  state.autoId = null;
   state.reviewId = id;
   showPage("review", false);
   history.replaceState(null, "", `#review=${id}`);
   await refreshReview();
+}
+
+async function openAutoReview(id) {
+  clearTimeout(state.pollTimer);
+  let review;
+  try {
+    review = await api("GET", `/api/auto-reviews/${id}`);
+  } catch (error) {
+    toast(error.message, "error");
+    return;
+  }
+  state.reviewId = null;
+  state.autoId = id;
+  state.review = review;
+  state.wasRunning = false;
+  state.statusFilter = "posted";
+  showPage("review", false);
+  history.replaceState(null, "", `#auto=${id}`);
+  renderRun();
+  renderLauncher();
+  loadHistory();
 }
 
 async function refreshReview() {
@@ -340,19 +362,23 @@ async function refreshReview() {
 
 function renderRun() {
   const { review } = state;
+  const isAuto = review.source === "auto";
   $("empty").hidden = true;
   $("run").hidden = false;
   $("crumb").textContent = `${shortRepo(review.repo)}#${review.pr}`;
   $("run-dot").dataset.status = review.status;
   $("run-title").textContent = review.title || `${review.repo}#${review.pr}`;
   $("run-link").href = safeGithubUrl(review.url) || "#";
+  $("run-link").textContent = isAuto ? "Abrir review no GitHub" : "Abrir no GitHub";
 
   const meta = [h("span", { class: "chip mono" }, `${review.repo}#${review.pr}`)];
+  if (isAuto) meta.push(h("span", { class: "chip" }, review.requester ? `automático, pedido por ${review.requester}` : "automático"));
   if (review.head_sha) meta.push(h("span", { class: "chip mono" }, review.head_sha.slice(0, 7)));
   if (review.base_ref) meta.push(h("span", { class: "chip" }, `base ${review.base_ref}`));
   meta.push(h("span", { class: "chip" }, `${MODEL_LABELS[review.model] || review.model} ${EFFORT_LABELS[review.effort] || review.effort}`));
   if (review.duration_s) meta.push(h("span", { class: "chip mono" }, duration(review.duration_s)));
-  meta.push(h("span", { class: "chip mono" }, review.cost_usd === null ? `teto ${money(review.max_budget_usd)}` : money(review.cost_usd)));
+  if (review.cost_usd !== null) meta.push(h("span", { class: "chip mono" }, money(review.cost_usd)));
+  else if (!isAuto) meta.push(h("span", { class: "chip mono" }, `teto ${money(review.max_budget_usd)}`));
   const totalTokens = ["input_tokens", "output_tokens", "cache_read_tokens", "cache_write_tokens"]
     .reduce((sum, key) => (review[key] === null || review[key] === undefined ? sum : (sum ?? 0) + review[key]), null);
   if (totalTokens !== null) meta.push(h("span", { class: "chip mono", title: tokenBreakdown(review) }, `${formatTokens(totalTokens)} tokens`));
@@ -369,6 +395,8 @@ function renderRun() {
   $("view-findings").hidden = state.view !== "findings";
   $("view-report").hidden = state.view !== "report";
   $("count-all").textContent = review.findings.length;
+  $("findings-tab-label").textContent = isAuto ? "Comentários" : "Findings";
+  $("status-filters").hidden = isAuto;
   renderFilters();
   renderFindings();
   renderReport();
@@ -428,6 +456,8 @@ function allTriaged() {
 
 function emptyMessage() {
   const { review } = state;
+  if (review.source === "auto" && !review.has_report) return "O relatório deste review não ficou salvo. Abra o review no GitHub para ver os comentários.";
+  if (review.source === "auto" && !review.findings.length) return "Nenhum comentário. O review não encontrou nada para apontar neste PR.";
   if (["queued", "running"].includes(review.status)) return "Os findings aparecem aqui quando o review terminar.";
   if (review.status === "error") return "Sem findings: o review não terminou.";
   if (!review.findings.length) return "Nenhum finding. As duas skills não encontraram nada para apontar neste PR.";
@@ -457,6 +487,8 @@ function suggestionOf(body) {
 }
 
 function renderFinding(finding) {
+  const isAuto = state.review.source === "auto";
+  const outcome = OUTCOMES[finding.outcome];
   const editable = ["pending", "approved", "discarded"].includes(finding.status);
   const location = finding.path ? `${finding.path}${finding.line ? `:${finding.start_line ? `${finding.start_line}-` : ""}${finding.line}` : ""}` : null;
   const textarea = h("textarea", {
@@ -512,12 +544,15 @@ function renderFinding(finding) {
     h("div", { class: "finding-location" },
       location ? h("span", { class: "location-path mono" }, location) : null,
       diffUrl ? h("a", { class: "diff-link", href: diffUrl, target: "_blank", rel: "noreferrer" }, finding.path ? "Ver no diff ↗" : "Ver arquivos do PR ↗") : null,
-      finding.destination === "general" ? h("span", { class: "destination-note" }, "Vai como comentário geral do PR") : null),
-    h("div", { class: "finding-editor" }, textarea, suggestionNode),
+      finding.destination === "general" ? h("span", { class: "destination-note" }, isAuto ? "Foi no corpo do review" : "Vai como comentário geral do PR") : null),
+    h("div", { class: "finding-editor" }, isAuto ? h("p", { class: "finding-body" }, finding.body.replace(/```suggestion[\s\S]*?```/, "").trim()) : textarea, suggestionNode),
+    finding.reply_text ? h("blockquote", { class: "finding-reply" }, h("span", { class: "finding-reply-label" }, "Resposta do dev"), finding.reply_text) : null,
     h("div", { class: "finding-foot" },
       postedUrl
-        ? h("a", { class: "posted-link", href: postedUrl, target: "_blank", rel: "noreferrer" }, "Publicado no PR ↗")
+        ? h("a", { class: "posted-link", href: postedUrl, target: "_blank", rel: "noreferrer" },
+          isAuto ? (finding.destination === "inline" ? "Ver comentário no PR ↗" : "Ver review no PR ↗") : "Publicado no PR ↗")
         : charCount,
+      outcome ? h("span", { class: "outcome-badge", "data-tone": outcome.tone }, outcome.label) : null,
       saveState,
       actions));
   return card;
@@ -736,7 +771,8 @@ function showPage(page, updateHash = true) {
   $("crumb").hidden = page !== "review";
   document.querySelector(".crumb-sep").hidden = page !== "review";
   if (page === "review") $("crumb").textContent = state.review ? `${shortRepo(state.review.repo)}#${state.review.pr}` : "Novo review";
-  if (updateHash) history.replaceState(null, "", page === "review" ? (state.reviewId ? `#review=${state.reviewId}` : "#") : `#${page}`);
+  const reviewHash = state.reviewId ? `#review=${state.reviewId}` : state.autoId ? `#auto=${state.autoId}` : "#";
+  if (updateHash) history.replaceState(null, "", page === "review" ? reviewHash : `#${page}`);
   if (page === "history") insights.loadHistoryPage();
   if (page === "usage") insights.loadUsagePage();
   if (page === "quality") insights.loadQualityPage();
@@ -747,12 +783,14 @@ function showPage(page, updateHash = true) {
 function routeFromHash() {
   const review = location.hash.match(/review=(\d+)/);
   if (review) return openReview(Number(review[1]));
+  const auto = location.hash.match(/auto=(\d+)/);
+  if (auto) return openAutoReview(Number(auto[1]));
   const page = location.hash.replace("#", "");
   showPage(PAGES.includes(page) ? page : "review", false);
 }
 
 async function init() {
-  insights = createInsights({ api, h, renderSegmented, toast, openReview, money, renderMarkdown });
+  insights = createInsights({ api, h, renderSegmented, toast, openReview, openAutoReview, money, renderMarkdown });
   ops = createOps({ api, h, toast, money, mascot, openReview, onActivityEnd: loadHistory });
   ops.start();
   rules = createRules({ api, h, toast, renderSegmented });

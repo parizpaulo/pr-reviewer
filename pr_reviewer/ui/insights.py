@@ -1,8 +1,12 @@
+import json
+import re
 from collections import defaultdict
 from datetime import date, datetime, time, timedelta
+from pathlib import Path
 
-from .. import feedback
+from .. import feedback, team_rules
 from ..state import to_iso
+from .links import PullRef, diff_url
 from .store import UiStore
 
 SOURCES = ("all", "auto", "ui")
@@ -10,14 +14,14 @@ TOKENS_SQL = ("COALESCE(input_tokens, 0) + COALESCE(output_tokens, 0) + COALESCE
               "+ COALESCE(cache_write_tokens, 0)")
 HAS_TOKENS_SQL = "(input_tokens IS NOT NULL OR output_tokens IS NOT NULL)"
 AUTO_SQL = f"""
-SELECT 'auto' AS source, NULL AS ui_id, repo, pr, title, author, requester, model, effort,
+SELECT 'auto' AS source, NULL AS ui_id, rowid AS auto_id, repo, pr, title, author, requester, model, effort,
        n_comments AS comments, NULL AS findings, cost_usd, duration_s, finished_at AS at, head_sha,
        CASE WHEN {HAS_TOKENS_SQL} THEN {TOKENS_SQL} END AS tokens,
        input_tokens, output_tokens, cache_read_tokens, cache_write_tokens
 FROM reviews WHERE finished_at >= ? AND finished_at < ?
 """
 UI_SQL = f"""
-SELECT 'ui' AS source, r.id AS ui_id, r.repo, r.pr, r.title, r.author, ? AS requester, r.model, r.effort,
+SELECT 'ui' AS source, r.id AS ui_id, NULL AS auto_id, r.repo, r.pr, r.title, r.author, ? AS requester, r.model, r.effort,
        (SELECT COUNT(*) FROM ui_findings f WHERE f.review_id = r.id AND f.status = 'posted') AS comments,
        (SELECT COUNT(*) FROM ui_findings f WHERE f.review_id = r.id) AS findings,
        r.cost_usd, r.duration_s, r.finished_at AS at, r.head_sha,
@@ -144,7 +148,7 @@ def quality(store: UiStore, start: str | None, end: str | None) -> dict:
 
 
 RECENT_AUTO_SQL = f"""
-SELECT 'auto' AS source, NULL AS id, repo, pr, title, model, effort, 'done' AS status, cost_usd,
+SELECT 'auto' AS source, rowid AS id, repo, pr, title, model, effort, 'done' AS status, cost_usd,
        CASE WHEN {HAS_TOKENS_SQL} THEN {TOKENS_SQL} END AS total_tokens, finished_at AS created_at,
        NULL AS findings, n_comments AS posted, review_id, requester
 FROM reviews ORDER BY finished_at DESC LIMIT ?
@@ -156,3 +160,79 @@ def recent(store: UiStore, limit: int = 30) -> list[dict]:
     rows += store.query(RECENT_AUTO_SQL, (limit,))
     rows.sort(key=lambda row: row["created_at"] or "", reverse=True)
     return rows[:limit]
+
+
+JOB_REPORT = re.compile(r"-job(\d+)$")
+COMMENT_ANCHORS = {"review": "discussion_r", "issue": "issuecomment-"}
+
+
+def _report_output(reports_dir: Path, review: dict) -> dict:
+    prefix = f"{review['repo'].replace('/', '-')}-{review['pr']}-{review['head_sha'][:7]}"
+    by_job = [(int(match.group(1)), path) for path in reports_dir.glob(f"{prefix}-job*.json")
+              if (match := JOB_REPORT.search(path.stem))]
+    candidates = [path for _, path in sorted(by_job, reverse=True)] + [reports_dir / f"{prefix}.json"]
+    for path in candidates:
+        try:
+            return json.loads(path.read_text())
+        except (OSError, ValueError):
+            continue
+    return {}
+
+
+def _comment_url(ref: PullRef, row: dict) -> str:
+    return f"{ref.url}#{COMMENT_ANCHORS.get(row['kind'], 'issuecomment-')}{row['comment_id']}"
+
+
+def _take_posted(posted: list[dict], path: str | None, line: int | None) -> dict | None:
+    match = next((row for row in posted if path and row["path"] == path and row["line"] == line), None)
+    if match:
+        posted.remove(match)
+    return match
+
+
+def _auto_finding(ref: PullRef, review_url: str, item: dict, kind: str, posted: dict | None) -> dict:
+    path, line, start_line = item.get("path"), item.get("line"), item.get("start_line")
+    return {
+        "kind": kind,
+        "path": path,
+        "line": line,
+        "start_line": start_line,
+        "severity": item.get("severity"),
+        "source": team_rules.skill_for(item.get("rule"), item.get("source")),
+        "title": item.get("title"),
+        "body": item.get("body") or "",
+        "status": "posted",
+        "destination": "inline" if posted else "general",
+        "posted_url": _comment_url(ref, posted) if posted else review_url,
+        "diff_url": diff_url(ref, path, line if kind == "inline" else None, start_line),
+        "outcome": feedback.outcome(posted) if posted else None,
+        "reply_text": posted.get("reply_text") if posted else None,
+    }
+
+
+def auto_review(store: UiStore, reports_dir: Path, auto_id: int) -> dict | None:
+    rows = store.query("SELECT *, rowid AS auto_id FROM reviews WHERE rowid = ?", (auto_id,))
+    if not rows:
+        return None
+    review = rows[0]
+    ref = PullRef(review["repo"], review["pr"])
+    review_url = f"{ref.url}#pullrequestreview-{review['review_id']}" if review["review_id"] else ref.url
+    output = _report_output(reports_dir, review)
+    posted = store.query("SELECT * FROM posted_comments WHERE repo = ? AND pr = ? AND head_sha = ? "
+                         "AND source = 'auto' ORDER BY comment_id", (review["repo"], review["pr"], review["head_sha"]))
+    findings = []
+    for item in output.get("comments", []):
+        findings.append(_auto_finding(ref, review_url, item, "inline",
+                                      _take_posted(posted, item.get("path"), item.get("line"))))
+    for item in output.get("general", []):
+        findings.append(_auto_finding(ref, review_url, {"body": item} if isinstance(item, str) else item,
+                                      "general", None))
+    for row in posted:
+        findings.append(_auto_finding(ref, review_url, {"path": row["path"], "line": row["line"],
+                                                        "severity": row["severity"], "source": row["skill"],
+                                                        "body": row["body"]}, "inline", row))
+    for index, finding in enumerate(findings, start=1):
+        finding["id"] = f"auto-{auto_id}-{index}"
+    return {**review, "id": f"auto-{auto_id}", "source": "auto", "status": "done", "url": review_url,
+            "report_markdown": output.get("report_markdown", ""), "has_report": bool(output),
+            "findings": findings}

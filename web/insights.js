@@ -51,7 +51,7 @@ function presetRange(preset) {
 }
 
 const SEVERITY_LABELS = { BLOQUEIA: "Bloqueia", AJUSTA: "Ajusta", "PRE-EXISTENTE": "Pré-existente" };
-const OUTCOMES = {
+export const OUTCOMES = {
   useful: { label: "Acerto", tone: "useful" },
   rejected: { label: "Contestado", tone: "rejected" },
   ignored: { label: "Ignorado", tone: "ignored" },
@@ -60,7 +60,7 @@ const OUTCOMES = {
 const VERDICTS = { accepted: "dev acatou", contested: "dev contestou", neutral: "dev respondeu" };
 const percent = (value) => (value === null || value === undefined ? "—" : `${Math.round(value * 100)}%`);
 
-export function createInsights({ api, h, renderSegmented, toast, openReview, money, renderMarkdown }) {
+export function createInsights({ api, h, renderSegmented, toast, openReview, openAutoReview, money, renderMarkdown }) {
   const pages = {
     history: { preset: "7", from: null, to: null, source: "all" },
     usage: { preset: "30", from: null, to: null },
@@ -159,10 +159,11 @@ export function createInsights({ api, h, renderSegmented, toast, openReview, mon
           row.source === "ui" ? `${row.comments}/${row.findings}` : String(row.comments ?? "—")),
         h("td", { class: "num", title: tokenBreakdown(row) }, formatTokens(row.tokens)),
         h("td", { class: "num" }, money(row.cost_usd)));
-      if (row.source === "ui" && row.ui_id) {
+      const open = row.source === "ui" ? row.ui_id && (() => openReview(row.ui_id)) : row.auto_id && (() => openAutoReview(row.auto_id));
+      if (open) {
         tr.classList.add("is-clickable");
-        tr.title = "Abrir os findings deste review";
-        tr.addEventListener("click", (event) => { if (!event.target.closest("a")) openReview(row.ui_id); });
+        tr.title = row.source === "ui" ? "Abrir os findings deste review" : "Ver os comentários deste review";
+        tr.addEventListener("click", (event) => { if (!event.target.closest("a")) open(); });
       }
       return tr;
     }));

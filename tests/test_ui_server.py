@@ -4,6 +4,7 @@ import unittest
 import urllib.error
 import urllib.request
 from http.server import ThreadingHTTPServer
+from pathlib import Path
 from unittest import mock
 
 from pr_reviewer.ui.server import TOKEN_HEADER, make_handler
@@ -70,6 +71,15 @@ class UiServerTest(unittest.TestCase):
         self.assertEqual(history.call_args.args[2:], ("2026-10-01", "2026-10-07", "auto"))
         status, _, _ = self.request("/api/usage?from=2026-13-01")
         self.assertEqual(status, 400)
+
+    def test_auto_review_route_returns_detail_or_404(self):
+        self.service.config.data_dir = Path("/tmp/x")
+        with mock.patch("pr_reviewer.ui.server.insights.auto_review", side_effect=[{"id": "auto-3"}, None]) as auto:
+            status, body, _ = self.request("/api/auto-reviews/3")
+            self.assertEqual((status, json.loads(body)), (200, {"id": "auto-3"}))
+            self.assertEqual(auto.call_args.args[1:], (Path("/tmp/x/reports"), 3))
+            status, _, _ = self.request("/api/auto-reviews/4")
+        self.assertEqual(status, 404)
 
     def test_index_carries_token_and_security_headers(self):
         status, body, headers = self.request("/", headers={TOKEN_HEADER: ""})

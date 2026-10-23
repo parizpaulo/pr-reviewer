@@ -41,6 +41,7 @@ CONTENT_SECURITY_POLICY = (
 ICON_ROUTE = re.compile(r"^icons/([a-z]+(?:-face)?)\.png$")
 DIGEST_ROUTE = re.compile(r"^/api/digests/(\d{4}-W\d{2})$")
 REVIEW_ROUTE = re.compile(r"^/api/reviews/(\d+)$")
+AUTO_REVIEW_ROUTE = re.compile(r"^/api/auto-reviews/(\d+)$")
 FINDING_ROUTE = re.compile(r"^/api/findings/(\d+)$")
 RULE_ROUTE = re.compile(r"^/api/rules/(ui-\d+)$")
 PUBLISH_ROUTE = re.compile(r"^/api/findings/(\d+)/publish$")
@@ -222,6 +223,11 @@ def make_handler(service: ReviewService, token: str, port: int):
                 return HTTPStatus.ACCEPTED, {"id": review_id}
             if method == "GET" and (match := REVIEW_ROUTE.match(path)):
                 return HTTPStatus.OK, service.review_detail(int(match.group(1)))
+            if method == "GET" and (match := AUTO_REVIEW_ROUTE.match(path)):
+                detail = insights.auto_review(service.store, service.config.data_dir / "reports", int(match.group(1)))
+                if detail is None:
+                    raise UiError("review automático não encontrado", 404)
+                return HTTPStatus.OK, detail
             if method == "PATCH" and (match := FINDING_ROUTE.match(path)):
                 data = self._read_json()
                 return HTTPStatus.OK, service.update_finding(int(match.group(1)), data.get("body"),

@@ -1,8 +1,10 @@
+import json
 import tempfile
 import unittest
 from datetime import date
 from pathlib import Path
 
+from pr_reviewer import feedback
 from pr_reviewer.state import BACKFILL_REQUESTER, State
 from pr_reviewer.ui import insights
 from pr_reviewer.ui.store import UiStore
@@ -102,6 +104,35 @@ class InsightsTest(unittest.TestCase):
         self.state._execute(BACKFILL_REQUESTER)
         row = self.state._execute("SELECT requester FROM reviews WHERE pr = 1").fetchone()
         self.assertEqual(row[0], "dev1")
+
+    def test_auto_review_lists_report_comments_with_github_links(self):
+        reports = Path(self.tmp.name) / "reports"
+        reports.mkdir()
+        output = {"comments": [{"path": "a.php", "line": 5, "body": "trocar", "severity": "AJUSTA",
+                                "source": "regras", "rule": "ui-3", "title": "Util"}],
+                  "general": ["geral"], "report_markdown": "## ok"}
+        (reports / "org-back-1-sha1-job2.json").write_text("{}")
+        (reports / "org-back-1-sha1-job10.json").write_text(json.dumps(output))
+        feedback.record(self.state._execute, 77, "review", "auto", "org/back", 1, "sha1", "a.php", 5)
+        feedback.record(self.state._execute, 78, "review", "auto", "org/back", 1, "sha1", "b.php", 9, body="extra")
+        auto_id = self.store.query("SELECT rowid FROM reviews WHERE pr = 1")[0]["rowid"]
+
+        review = insights.auto_review(self.store, reports, auto_id)
+
+        self.assertEqual((review["source"], review["url"], review["report_markdown"]),
+                         ("auto", "https://github.com/org/back/pull/1#pullrequestreview-9", "## ok"))
+        inline, general, extra = review["findings"]
+        self.assertEqual((inline["source"], inline["destination"], inline["outcome"], inline["posted_url"]),
+                         ("regra:ui-3", "inline", "pending", "https://github.com/org/back/pull/1#discussion_r77"))
+        self.assertEqual((general["body"], general["destination"], general["posted_url"]),
+                         ("geral", "general", review["url"]))
+        self.assertEqual((extra["path"], extra["body"]), ("b.php", "extra"))
+        self.assertIsNone(insights.auto_review(self.store, reports, 999))
+
+    def test_auto_review_without_report_still_opens(self):
+        auto_id = self.store.query("SELECT rowid FROM reviews WHERE pr = 2")[0]["rowid"]
+        review = insights.auto_review(self.store, Path(self.tmp.name) / "missing", auto_id)
+        self.assertEqual((review["has_report"], review["findings"]), (False, []))
 
 
 if __name__ == "__main__":

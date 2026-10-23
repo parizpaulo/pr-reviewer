@@ -438,6 +438,16 @@ textarea {
   font-size: 14px;
 }
 textarea[readonly] { border-color: var(--border); color: var(--muted); resize: none; }
+.finding-body { margin: 0; color: var(--text); font-size: 14px; line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; }
+.finding-reply {
+  margin: 12px 16px 0;
+  padding: 8px 12px;
+  border-left: 2px solid var(--border-strong);
+  color: var(--muted);
+  font-size: 13px;
+  white-space: pre-wrap;
+}
+.finding-reply-label { display: block; margin-bottom: 2px; color: var(--faint); font-size: 12px; }
 
 .suggestion-preview {
   margin: 10px 0 0;
