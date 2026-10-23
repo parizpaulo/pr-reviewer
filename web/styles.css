@@ -25,9 +25,9 @@
   --neutral-bg: rgba(143, 143, 143, 0.14);
   --font-sans: "Geist", ui-sans-serif, system-ui, sans-serif;
   --font-mono: "Geist Mono", ui-monospace, "SFMono-Regular", monospace;
-  --radius-sm: 8px;
-  --radius: 10px;
-  --radius-lg: 16px;
+  --radius-sm: 12px;
+  --radius: 14px;
+  --radius-lg: 20px;
 }
 
 :root[data-theme="light"] {
