@@ -306,6 +306,32 @@ async function loadHistory() {
   }
 }
 
+function pullUrl(review) {
+  return `https://github.com/${review.repo}/pull/${review.pr}`;
+}
+
+async function onRerun() {
+  const { review } = state;
+  const button = $("rerun");
+  button.disabled = true;
+  try {
+    const { id } = await api("POST", "/api/reviews", {
+      url: pullUrl(review),
+      model: review.model || state.model,
+      effort: review.effort || state.effort,
+      max_budget_usd: review.max_budget_usd || Number($("budget").value),
+    });
+    state.statusFilter = "pending";
+    toast(`Revisando ${shortRepo(review.repo)}#${review.pr} de novo`);
+    await openReview(id);
+    loadHistory();
+    ops.refresh();
+  } catch (error) {
+    toast(error.message, "error");
+    button.disabled = false;
+  }
+}
+
 async function openReview(id) {
   clearTimeout(state.pollTimer);
   if (state.autoId) state.statusFilter = "pending";
@@ -370,6 +396,10 @@ function renderRun() {
   $("run-title").textContent = review.title || `${review.repo}#${review.pr}`;
   $("run-link").href = safeGithubUrl(review.url) || "#";
   $("run-link").textContent = isAuto ? "Abrir review no GitHub" : "Abrir no GitHub";
+  const busy = ["queued", "running"].includes(review.status);
+  $("rerun").disabled = busy;
+  $("rerun").title = busy ? "Espere este review terminar"
+    : `Roda um review novo no último commit do PR com ${MODEL_LABELS[review.model] || review.model} ${EFFORT_LABELS[review.effort] || review.effort}`;
 
   const meta = [h("span", { class: "chip mono" }, `${review.repo}#${review.pr}`)];
   if (isAuto) meta.push(h("span", { class: "chip" }, review.requester ? `automático, pedido por ${review.requester}` : "automático"));
@@ -810,6 +840,7 @@ async function init() {
   fx.attachMascot(document.querySelector(".empty-mark"), "investigating");
   fx.attachLogoSpin(document.querySelector(".brand-mark"));
   $("launcher").addEventListener("submit", onStart);
+  $("rerun").addEventListener("click", onRerun);
   $("pr-url").addEventListener("input", onUrlInput);
   $("severity-filter").addEventListener("change", (event) => { state.severityFilter = event.target.value; renderFindings(); });
   $("source-filter").addEventListener("change", (event) => { state.sourceFilter = event.target.value; renderFindings(); });
