@@ -97,8 +97,19 @@
             <div class="run-meta" id="run-meta"></div>
           </div>
           <div class="run-actions">
-            <button class="button button-ghost" id="rerun-new" type="button">Revisar commits novos</button>
-            <button class="button button-ghost" id="rerun-full" type="button">Revisar tudo</button>
+            <div class="menu">
+              <button class="button button-ghost" id="rerun" type="button" aria-haspopup="menu" aria-expanded="false" aria-controls="rerun-options">Revisar de novo</button>
+              <div class="menu-list" id="rerun-options" role="menu" hidden>
+                <button class="menu-item" id="rerun-new" type="button" role="menuitem">
+                  <span class="menu-item-title">Só os commits novos</span>
+                  <span class="menu-item-sub" id="rerun-new-sub"></span>
+                </button>
+                <button class="menu-item" id="rerun-full" type="button" role="menuitem">
+                  <span class="menu-item-title">O PR inteiro</span>
+                  <span class="menu-item-sub" id="rerun-full-sub"></span>
+                </button>
+              </div>
+            </div>
             <a class="button button-ghost" id="run-link" target="_blank" rel="noreferrer">Abrir no GitHub</a>
           </div>
         </div>

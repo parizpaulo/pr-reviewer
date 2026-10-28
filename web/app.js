@@ -59,6 +59,7 @@ const ICON_PATHS = {
   undo: ["M9 14 4 9l5-5", "M4 9h10.5a5.5 5.5 0 0 1 0 11H11"],
   send: ["M7 17 17 7", "M7 7h10v10"],
   plus: ["M12 5v14", "M5 12h14"],
+  chevron: ["m6 9 6 6 6-6"],
   reload: ["M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8", "M21 3v5h-5"],
 };
 
@@ -311,9 +312,16 @@ function pullUrl(review) {
   return `https://github.com/${review.repo}/pull/${review.pr}`;
 }
 
+function toggleRerunMenu(open) {
+  $("rerun-options").hidden = !open;
+  $("rerun").setAttribute("aria-expanded", String(open));
+  if (open) $("rerun-new").disabled ? $("rerun-full").focus() : $("rerun-new").focus();
+}
+
 async function onRerun(onlyNew) {
   const { review } = state;
-  const button = $(onlyNew ? "rerun-new" : "rerun-full");
+  const button = $("rerun");
+  toggleRerunMenu(false);
   button.disabled = true;
   try {
     const { id } = await api("POST", "/api/reviews", {
@@ -401,11 +409,12 @@ function renderRun() {
   $("run-link").textContent = isAuto ? "Abrir review no GitHub" : "Abrir no GitHub";
   const busy = ["queued", "running"].includes(review.status);
   const tier = `${MODEL_LABELS[review.model] || review.model} ${EFFORT_LABELS[review.effort] || review.effort}`;
-  $("rerun-full").disabled = busy;
-  $("rerun-full").title = busy ? "Espere este review terminar" : `Revisa o PR inteiro no último commit com ${tier}`;
-  $("rerun-new").disabled = busy || !review.head_sha;
-  $("rerun-new").title = busy ? "Espere este review terminar"
-    : `Revisa só o que mudou depois de ${review.head_sha?.slice(0, 7)}, com ${tier}. Só aponta BLOQUEIA novo.`;
+  $("rerun").disabled = busy;
+  $("rerun").title = busy ? "Espere este review terminar" : "";
+  $("rerun-new").disabled = !review.head_sha;
+  $("rerun-new-sub").textContent = review.head_sha
+    ? `Depois de ${review.head_sha.slice(0, 7)}, só BLOQUEIA novo` : "Sem commit de referência";
+  $("rerun-full-sub").textContent = `Último commit, ${tier}`;
 
   const meta = [h("span", { class: "chip mono" }, `${review.repo}#${review.pr}`)];
   if (isAuto) meta.push(h("span", { class: "chip" }, review.requester ? `automático, pedido por ${review.requester}` : "automático"));
@@ -847,10 +856,15 @@ async function init() {
   fx.attachMascot(document.querySelector(".empty-mark"), "investigating");
   fx.attachLogoSpin(document.querySelector(".brand-mark"));
   $("launcher").addEventListener("submit", onStart);
-  $("rerun-full").prepend(icon("reload"));
-  $("rerun-full").addEventListener("click", () => onRerun(false));
-  $("rerun-new").prepend(icon("plus"));
+  $("rerun").prepend(icon("reload"));
+  $("rerun").append(icon("chevron"));
+  $("rerun").addEventListener("click", () => toggleRerunMenu($("rerun-options").hidden));
   $("rerun-new").addEventListener("click", () => onRerun(true));
+  $("rerun-full").addEventListener("click", () => onRerun(false));
+  document.addEventListener("pointerdown", (event) => { if (!event.target.closest(".menu")) toggleRerunMenu(false); });
+  document.addEventListener("keydown", (event) => {
+    if (event.key === "Escape" && !$("rerun-options").hidden) { toggleRerunMenu(false); $("rerun").focus(); }
+  });
   $("pr-url").addEventListener("input", onUrlInput);
   $("severity-filter").addEventListener("change", (event) => { state.severityFilter = event.target.value; renderFindings(); });
   $("source-filter").addEventListener("change", (event) => { state.sourceFilter = event.target.value; renderFindings(); });
