@@ -59,6 +59,7 @@ const ICON_PATHS = {
   undo: ["M9 14 4 9l5-5", "M4 9h10.5a5.5 5.5 0 0 1 0 11H11"],
   send: ["M7 17 17 7", "M7 7h10v10"],
   plus: ["M12 5v14", "M5 12h14"],
+  reload: ["M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8", "M21 3v5h-5"],
 };
 
 function icon(name) {
@@ -840,6 +841,7 @@ async function init() {
   fx.attachMascot(document.querySelector(".empty-mark"), "investigating");
   fx.attachLogoSpin(document.querySelector(".brand-mark"));
   $("launcher").addEventListener("submit", onStart);
+  $("rerun").prepend(icon("reload"));
   $("rerun").addEventListener("click", onRerun);
   $("pr-url").addEventListener("input", onUrlInput);
   $("severity-filter").addEventListener("change", (event) => { state.severityFilter = event.target.value; renderFindings(); });
