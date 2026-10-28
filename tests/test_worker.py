@@ -88,8 +88,8 @@ class WorkerTest(unittest.TestCase):
     def rereview_setup(self, changed, is_ancestor=True):
         self.state.record_review("org/repo", 10, "old1234567", 1, 1, 1.0, None)
         self.state._execute("UPDATE reviews SET finished_at = '2026-01-01T00:00:00Z'")
-        mock.patch.object(worker_module, "_is_ancestor", return_value=is_ancestor).start()
-        mock.patch.object(worker_module, "_changed_files", return_value=changed).start()
+        mock.patch.object(worker_module, "is_ancestor", return_value=is_ancestor).start()
+        mock.patch.object(worker_module, "changed_files", return_value=changed).start()
         mock.patch.object(worker_module, "_numstat",
                           side_effect=lambda _repo, _start, _end, paths: {p: 5 for p in paths}).start()
         self.gh.list_review_comments.return_value = [

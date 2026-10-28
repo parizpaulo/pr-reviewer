@@ -114,6 +114,33 @@ class ReviewServiceTest(unittest.TestCase):
             self.service.start_review(URL, "sonnet", "medium", 2)
         self.assertEqual(context.exception.status, 409)
 
+    def test_rereview_covers_only_files_changed_since_the_commit(self):
+        previous = self.store.create_review("org/repo", 10, URL, "sonnet", "low", 1.0)
+        self.store.add_findings(previous, [{"kind": "inline", "path": "src/a.php", "line": 2, "body": "Já apontado."}])
+        self.store.update_review(previous, status="done")
+        with mock.patch.object(service_module, "is_ancestor", return_value=True), \
+                mock.patch.object(service_module, "changed_files", return_value=["src/a.php", "tests/ATest.php", "x.php"]):
+            review = self.run_review(since_sha="01d5ba1")
+        prompt = self.runner.call_args.args[3]
+        self.assertEqual((review["status"], review["since_sha"]), ("done", "01d5ba1"))
+        self.assertIn("re-review", prompt)
+        self.assertIn("desde o último review:\n- src/a.php\n\n", prompt)
+        self.assertIn("src/a.php:2 — Já apontado.", prompt)
+
+    def test_rereview_refuses_when_there_is_nothing_new(self):
+        with self.assertRaises(UiError) as context:
+            self.service.start_review(URL, "sonnet", "medium", 2, since_sha="abc1234567")
+        self.assertEqual(context.exception.status, 409)
+        with self.assertRaises(UiError):
+            self.service.start_review(URL, "sonnet", "medium", 2, since_sha="not a sha")
+
+    def test_rereview_after_force_push_fails_with_clear_message(self):
+        with mock.patch.object(service_module, "is_ancestor", return_value=False):
+            review = self.run_review(since_sha="01d5ba1")
+        self.assertEqual(review["status"], "error")
+        self.assertIn("force push", review["error"])
+        self.runner.assert_not_called()
+
     def test_tokens_are_stored_with_the_review(self):
         raw = {"modelUsage": {"opus": {"inputTokens": 1, "outputTokens": 2, "cacheReadInputTokens": 3,
                                        "cacheCreationInputTokens": 4}}}

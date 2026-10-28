@@ -57,7 +57,7 @@ class UiServerTest(unittest.TestCase):
                                        {"url": "u", "model": "sonnet", "effort": "low",
                                         "max_budget_usd": 1})
         self.assertEqual((status, json.loads(body)), (202, {"id": 7}))
-        self.service.start_review.assert_called_once_with("u", "sonnet", "low", 1)
+        self.service.start_review.assert_called_once_with("u", "sonnet", "low", 1, None)
 
     def test_service_errors_keep_their_status(self):
         self.service.publish.side_effect = UiError("só aprovado", 409)

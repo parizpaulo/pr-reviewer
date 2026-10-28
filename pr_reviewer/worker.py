@@ -195,13 +195,13 @@ class Worker:
                   head_sha: str) -> Rereview | None:
         if previous_sha is None:
             return None
-        if not _is_ancestor(repo_config.local_path, previous_sha, head_sha):
+        if not is_ancestor(repo_config.local_path, previous_sha, head_sha):
             log.info("%s: %s não é ancestral de %s (rebase/force push), review completo",
                      repo_config.name, previous_sha[:7], head_sha[:7])
             return None
         pull_files = {item["filename"] for item in files}
         changed = [
-            path for path in _changed_files(repo_config.local_path, previous_sha, head_sha)
+            path for path in changed_files(repo_config.local_path, previous_sha, head_sha)
             if path in pull_files and not is_ignored(path, self.config.ignore_globs)
         ]
         return Rereview(previous_sha, changed)
@@ -341,7 +341,7 @@ def _write_cache(path: Path, result: ClaudeResult) -> None:
                                ensure_ascii=False))
 
 
-def _is_ancestor(repo_path: Path, ancestor: str, descendant: str) -> bool:
+def is_ancestor(repo_path: Path, ancestor: str, descendant: str) -> bool:
     result = subprocess.run(
         ["git", "-C", str(repo_path), "merge-base", "--is-ancestor", ancestor, descendant],
         capture_output=True, text=True, timeout=60,
@@ -363,7 +363,7 @@ def _numstat(repo_path: Path, start: str, end: str, paths: list[str]) -> dict[st
     return changes
 
 
-def _changed_files(repo_path: Path, start: str, end: str) -> list[str]:
+def changed_files(repo_path: Path, start: str, end: str) -> list[str]:
     result = subprocess.run(
         ["git", "-C", str(repo_path), "diff", "--name-only", "--no-renames", start, end],
         capture_output=True, text=True, timeout=60,

@@ -69,6 +69,8 @@ class UiStore:
             for name in TOKEN_COLUMNS:
                 if name not in columns:
                     self._conn.execute(f"ALTER TABLE ui_reviews ADD COLUMN {name} INTEGER")
+            if "since_sha" not in columns:
+                self._conn.execute("ALTER TABLE ui_reviews ADD COLUMN since_sha TEXT")
 
     def _execute(self, sql: str, params: tuple = ()) -> sqlite3.Cursor:
         with self._lock:
@@ -90,11 +92,11 @@ class UiStore:
         self._execute(f"UPDATE {table} SET {assignments} WHERE id = ?", (*fields.values(), row_id))
 
     def create_review(self, repo: str, pr: int, url: str, model: str, effort: str,
-                      max_budget_usd: float) -> int:
+                      max_budget_usd: float, since_sha: str | None = None) -> int:
         cursor = self._execute(
-            "INSERT INTO ui_reviews (repo, pr, url, model, effort, max_budget_usd, status, phase, "
-            "created_at) VALUES (?, ?, ?, ?, ?, ?, 'queued', 'queued', ?)",
-            (repo, pr, url, model, effort, max_budget_usd, to_iso(utc_now())),
+            "INSERT INTO ui_reviews (repo, pr, url, model, effort, max_budget_usd, since_sha, status, phase, "
+            "created_at) VALUES (?, ?, ?, ?, ?, ?, ?, 'queued', 'queued', ?)",
+            (repo, pr, url, model, effort, max_budget_usd, since_sha, to_iso(utc_now())),
         )
         return cursor.lastrowid
 

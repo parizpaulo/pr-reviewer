@@ -219,7 +219,8 @@ def make_handler(service: ReviewService, token: str, port: int):
             if method == "POST" and path == "/api/reviews":
                 data = self._read_json()
                 review_id = service.start_review(data.get("url", ""), data.get("model"),
-                                                 data.get("effort"), data.get("max_budget_usd"))
+                                                 data.get("effort"), data.get("max_budget_usd"),
+                                                 data.get("since_sha"))
                 return HTTPStatus.ACCEPTED, {"id": review_id}
             if method == "GET" and (match := REVIEW_ROUTE.match(path)):
                 return HTTPStatus.OK, service.review_detail(int(match.group(1)))

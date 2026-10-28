@@ -311,9 +311,9 @@ function pullUrl(review) {
   return `https://github.com/${review.repo}/pull/${review.pr}`;
 }
 
-async function onRerun() {
+async function onRerun(onlyNew) {
   const { review } = state;
-  const button = $("rerun");
+  const button = $(onlyNew ? "rerun-new" : "rerun-full");
   button.disabled = true;
   try {
     const { id } = await api("POST", "/api/reviews", {
@@ -321,9 +321,11 @@ async function onRerun() {
       model: review.model || state.model,
       effort: review.effort || state.effort,
       max_budget_usd: review.max_budget_usd || Number($("budget").value),
+      since_sha: onlyNew ? review.head_sha : null,
     });
     state.statusFilter = "pending";
-    toast(`Revisando ${shortRepo(review.repo)}#${review.pr} de novo`);
+    toast(onlyNew ? `Revisando os commits novos de ${shortRepo(review.repo)}#${review.pr}`
+      : `Revisando ${shortRepo(review.repo)}#${review.pr} inteiro de novo`);
     await openReview(id);
     loadHistory();
     ops.refresh();
@@ -398,13 +400,17 @@ function renderRun() {
   $("run-link").href = safeGithubUrl(review.url) || "#";
   $("run-link").textContent = isAuto ? "Abrir review no GitHub" : "Abrir no GitHub";
   const busy = ["queued", "running"].includes(review.status);
-  $("rerun").disabled = busy;
-  $("rerun").title = busy ? "Espere este review terminar"
-    : `Roda um review novo no último commit do PR com ${MODEL_LABELS[review.model] || review.model} ${EFFORT_LABELS[review.effort] || review.effort}`;
+  const tier = `${MODEL_LABELS[review.model] || review.model} ${EFFORT_LABELS[review.effort] || review.effort}`;
+  $("rerun-full").disabled = busy;
+  $("rerun-full").title = busy ? "Espere este review terminar" : `Revisa o PR inteiro no último commit com ${tier}`;
+  $("rerun-new").disabled = busy || !review.head_sha;
+  $("rerun-new").title = busy ? "Espere este review terminar"
+    : `Revisa só o que mudou depois de ${review.head_sha?.slice(0, 7)}, com ${tier}. Só aponta BLOQUEIA novo.`;
 
   const meta = [h("span", { class: "chip mono" }, `${review.repo}#${review.pr}`)];
   if (isAuto) meta.push(h("span", { class: "chip" }, review.requester ? `automático, pedido por ${review.requester}` : "automático"));
-  if (review.head_sha) meta.push(h("span", { class: "chip mono" }, review.head_sha.slice(0, 7)));
+  if (review.head_sha) meta.push(h("span", { class: "chip mono" }, review.since_sha ? `${review.since_sha.slice(0, 7)}..${review.head_sha.slice(0, 7)}` : review.head_sha.slice(0, 7)));
+  if (review.since_sha) meta.push(h("span", { class: "chip" }, "só commits novos"));
   if (review.base_ref) meta.push(h("span", { class: "chip" }, `base ${review.base_ref}`));
   meta.push(h("span", { class: "chip" }, `${MODEL_LABELS[review.model] || review.model} ${EFFORT_LABELS[review.effort] || review.effort}`));
   if (review.duration_s) meta.push(h("span", { class: "chip mono" }, duration(review.duration_s)));
@@ -841,8 +847,10 @@ async function init() {
   fx.attachMascot(document.querySelector(".empty-mark"), "investigating");
   fx.attachLogoSpin(document.querySelector(".brand-mark"));
   $("launcher").addEventListener("submit", onStart);
-  $("rerun").prepend(icon("reload"));
-  $("rerun").addEventListener("click", onRerun);
+  $("rerun-full").prepend(icon("reload"));
+  $("rerun-full").addEventListener("click", () => onRerun(false));
+  $("rerun-new").prepend(icon("plus"));
+  $("rerun-new").addEventListener("click", () => onRerun(true));
   $("pr-url").addEventListener("input", onUrlInput);
   $("severity-filter").addEventListener("change", (event) => { state.severityFilter = event.target.value; renderFindings(); });
   $("source-filter").addEventListener("change", (event) => { state.sourceFilter = event.target.value; renderFindings(); });

@@ -1,10 +1,11 @@
 import logging
+import re
 import threading
 import time
 from typing import Callable
 
 from .. import feedback, gh, team_rules
-from ..claude_runner import ClaudeError, build_prompt, run_review
+from ..claude_runner import ClaudeError, Rereview, build_prompt, run_review
 from ..config import Config, Tier
 from ..diff import FileDiff, parse_pull_files
 from ..review import general_body, shorten
@@ -12,13 +13,14 @@ from ..rules import is_ignored, reviewable_files
 from ..security import find_secrets, neutralize_mentions
 from ..selection import select_tier
 from ..state import to_iso, utc_now
-from ..worker import JobFailed, checkout
+from ..worker import JobFailed, changed_files, checkout, is_ancestor
 from .links import PullRef, diff_url, parse_pull_link
 from .store import UiStore
 
 log = logging.getLogger(__name__)
 
 MODELS = ("haiku", "sonnet", "opus")
+SHA = re.compile(r"^[0-9a-f]{7,40}$")
 EFFORTS = ("low", "medium", "high", "xhigh", "max")
 MAX_BUDGET_USD = 10.0
 MAX_BODY_CHARS = 2000
@@ -114,7 +116,8 @@ class ReviewService:
                           "reasons": list(choice.reasons)},
         }
 
-    def start_review(self, url: str, model: str, effort: str, max_budget_usd) -> int:
+    def start_review(self, url: str, model: str, effort: str, max_budget_usd,
+                     since_sha: str | None = None) -> int:
         if model not in MODELS:
             raise UiError(f"modelo inválido: {model}")
         if effort not in EFFORTS:
@@ -126,12 +129,44 @@ class ReviewService:
         if not 0 < budget <= MAX_BUDGET_USD:
             raise UiError(f"teto precisa estar entre 0 e {MAX_BUDGET_USD}")
         ref = self._ref(url)
+        if since_sha is not None:
+            self._check_new_commits(ref, since_sha)
         with self._start_lock:
             if self.store.has_active_review():
                 raise UiError("já tem um review rodando, espera ele terminar", 409)
-            review_id = self.store.create_review(ref.repo, ref.number, ref.url, model, effort, budget)
+            review_id = self.store.create_review(ref.repo, ref.number, ref.url, model, effort, budget,
+                                                 since_sha)
         self.spawn(self._run, review_id, ref)
         return review_id
+
+    def _check_new_commits(self, ref: PullRef, since_sha: str) -> None:
+        if not SHA.match(since_sha or ""):
+            raise UiError("commit de referência inválido")
+        try:
+            head_sha = gh.get_pull(ref.repo, ref.number)["head"]["sha"]
+        except gh.GhError as error:
+            raise UiError(f"não consegui ler o PR: {error.stderr.strip()[:200]}", 502) from None
+        if head_sha == since_sha:
+            raise UiError(f"nenhum commit novo desde {since_sha[:7]}", 409)
+
+    def _rereview(self, ref: PullRef, files: list[dict], since_sha: str, head_sha: str) -> Rereview:
+        repo_path = self.config.repo(ref.repo).local_path
+        if not is_ancestor(repo_path, since_sha, head_sha):
+            raise UiError(f"{since_sha[:7]} não está mais no histórico do PR (rebase ou force push). "
+                          "Rode o review completo.")
+        pull_files = {item["filename"] for item in files}
+        changed = [path for path in changed_files(repo_path, since_sha, head_sha)
+                   if path in pull_files and not is_ignored(path, self.config.ignore_globs)]
+        if not changed:
+            raise UiError(f"nenhum arquivo de produção mudou desde {since_sha[:7]}")
+        return Rereview(since_sha, changed)
+
+    def _previous_findings(self, ref: PullRef, review_id: int) -> list[str]:
+        rows = self.store.query(
+            "SELECT f.path, f.line, f.body FROM ui_findings f JOIN ui_reviews r ON r.id = f.review_id "
+            "WHERE r.repo = ? AND r.pr = ? AND r.id < ? ORDER BY f.id DESC", (ref.repo, ref.number, review_id))
+        return [f"{row['path']}:{row['line']} — {shorten(row['body'], 200)}" if row["path"]
+                else shorten(row["body"], 200) for row in rows]
 
     def _run(self, review_id: int, ref: PullRef) -> None:
         started = time.monotonic()
@@ -151,9 +186,13 @@ class ReviewService:
             with checkout(repo_config, self.config.data_dir, ref.number, head_sha, base_ref,
                           name_prefix="ui-") as cwd:
                 self.store.update_review(review_id, phase="running")
-                reviewed = [item["filename"] for item in files if item["filename"] not in ignored]
+                rereview = (self._rereview(ref, files, review["since_sha"], head_sha)
+                            if review["since_sha"] else None)
+                reviewed = (rereview.changed_files if rereview
+                            else [item["filename"] for item in files if item["filename"] not in ignored])
                 rules = team_rules.applicable(self.store.query, ref.repo, reviewed)
-                prompt = build_prompt(ref.number, head_sha, base_ref, ignored,
+                prompt = build_prompt(ref.number, head_sha, base_ref, ignored, rereview,
+                                      self._previous_findings(ref, review_id) if rereview else (),
                                       rules_section=team_rules.render(rules))
                 result = self.runner(self.config, tier, cwd, prompt)
 
@@ -173,7 +212,7 @@ class ReviewService:
             cost = error.cost_usd if isinstance(error, ClaudeError) else None
             tokens = (error.tokens if isinstance(error, ClaudeError) else None) or {}
             message = error.stderr.strip()[:300] if isinstance(error, gh.GhError) else str(error)[:500]
-            if not isinstance(error, (ClaudeError, JobFailed, gh.GhError)):
+            if not isinstance(error, (ClaudeError, JobFailed, gh.GhError, UiError)):
                 message = f"erro interno: {message}"
             self.store.update_review(review_id, status="error", phase="error", error=message,
                                      cost_usd=cost, **tokens, duration_s=round(time.monotonic() - started, 1),
