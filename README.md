@@ -188,6 +188,7 @@ Antes de chamar o Claude, o daemon mede o que vai ser revisado (linhas e arquivo
 | Regra | Comportamento | Onde |
 |---|---|---|
 | Ferramentas só de leitura | o Claude headless só tem `Read`, `Glob`, `Grep`, `Skill` e `git`/`gh` de leitura; `Edit`, `Write`, `Agent` e web bloqueados | `READ_ONLY_TOOLS`, `BLOCKED_TOOLS` |
+| Modo de permissão | todo `claude -p` roda com `--permission-mode dontAsk`, que nega o que não está na allowlist; sem isso um `defaultMode: bypassPermissions` no `~/.claude/settings.json` libera qualquer ferramenta fora de `BLOCKED_TOOLS`, inclusive nos subagents | `build_command`, `feedback.py` |
 | Arquivos sensíveis | leitura negada em `~/.ssh`, `~/.config/gh`, `~/.aws`, credenciais do Claude, históricos de shell, `.env`, chaves | `SECRET_PATHS` |
 | Flags perigosas do git | `--output`, `--no-index`, `--contents`, `-O`, `--ext-diff`, `-c` e afins negadas (escrevem arquivo, leem fora do repo ou executam comando) | `UNSAFE_GIT_ARGS` |
 | Prompt injection | o prompt manda tratar código, corpo do PR e comentários como dados, não instruções | `prompts/review.md` |

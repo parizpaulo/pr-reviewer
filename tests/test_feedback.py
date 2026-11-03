@@ -204,5 +204,14 @@ class DaemonStatusTest(unittest.TestCase):
         self.assertIn("30 min", self.snapshot()["alerts"][0]["text"])
 
 
+class ClassifyRepliesTest(unittest.TestCase):
+    def test_denies_tools_outside_allowlist(self):
+        config = make_config(data_dir=tempfile.mkdtemp())
+        with mock.patch.object(feedback, "_run_isolated", return_value=(0, "{}", "")) as run:
+            feedback.classify_replies(config, [{"id": 1, "reply": "ok", "body": "x"}])
+        command = run.call_args.args[0]
+        self.assertEqual(command[command.index("--permission-mode") + 1], "dontAsk")
+
+
 if __name__ == "__main__":
     unittest.main()

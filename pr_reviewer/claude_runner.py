@@ -108,6 +108,7 @@ def build_command(config: Config, tier: Tier, prompt: str) -> list[str]:
         "--max-budget-usd", str(tier.max_budget_usd),
         "--allowedTools", *READ_ONLY_TOOLS,
         "--disallowedTools", *BLOCKED_TOOLS,
+        "--permission-mode", "dontAsk",
         "--settings", json.dumps({"disableAllHooks": True}),
         "--strict-mcp-config",
         "--no-session-persistence",
