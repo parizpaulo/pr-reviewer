@@ -210,7 +210,7 @@ O que o Paulo reprovaria num review humano e o revisor deixou passar vira regra.
 | `review-rules/*.md` | regra versionada, com cabeçalho `title`, `severity` (`BLOQUEIA` ou `AJUSTA`), `repos`, `paths`, `reference` e `active`, seguido do texto; o nome do arquivo é o id |
 | Aba Regras | regra simples criada pela interface, guardada em `review_rules` no `state.db`, com id `ui-<n>`; dá para editar, desativar e excluir |
 
-Cada achado de regra sai com `source` = `regras` e o id da regra, é agrupado por arquivo e entra nos sinais de qualidade como `regra:<id>`. A aba Regras mostra quantos comentários cada regra gerou e a taxa de acerto.
+Cada achado de regra sai com `source` = `regras` e o id da regra, é agrupado por arquivo (ou vira um único comentário geral quando a mesma regra aparece em 3 ou mais lugares do PR) e entra nos sinais de qualidade como `regra:<id>`. A aba Regras mostra quantos comentários cada regra gerou e a taxa de acerto.
 
 ## Sinais de qualidade
 

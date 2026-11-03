@@ -21,4 +21,4 @@ Não reporte:
 - TODO ou FIXME com dono, ação ou issue;
 - diretivas de ferramenta (`eslint-disable` com motivo, `@phpstan-ignore`, `prettier-ignore`, licença, shebang).
 
-No comentário do PR, diga para tirar o comentário e, quando fizer sentido, qual nome ou extração deixa o código claro sem ele. Quando o PR inteiro tem esse padrão, faça um comentário por arquivo e um item em `general` resumindo.
+No comentário do PR, diga para tirar o comentário e, quando fizer sentido, qual nome ou extração deixa o código claro sem ele. Se aparecer em 3 ou mais lugares do PR, não comente linha por linha: faça um único item em `general` listando os `arquivo:linha`.
