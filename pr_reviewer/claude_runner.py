@@ -1,9 +1,11 @@
 import json
 import os
 import re
+import shutil
 import signal
 import subprocess
 import time
+import uuid
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -14,6 +16,13 @@ PROMPTS_DIR = PROJECT_ROOT / "prompts"
 PROMPT_PATH = PROMPTS_DIR / "review.md"
 SCHEMA_PATH = PROJECT_ROOT / "schema" / "review.json"
 CLAUDE_ENV = {"CLAUDE_CODE_DISABLE_BACKGROUND_TASKS": "1"}
+SESSIONS_DIR = Path.home() / ".claude" / "projects"
+RECOVER_PROMPT = (
+    "Sua resposta final saiu sem o JSON do schema. Não refaça o review nem chame ferramentas: "
+    "devolva agora o review completo que você já montou, no schema."
+)
+RECOVER_BUDGET_USD = 0.5
+RECOVER_TIMEOUT_S = 300
 
 READ_ONLY_TOOLS = [
     "Read", "Glob", "Grep", "Skill", "Agent",
@@ -99,9 +108,10 @@ def build_prompt(pr: int, head_sha: str, base_ref: str, ignored_files: list[str]
     )
 
 
-def build_command(config: Config, tier: Tier, prompt: str) -> list[str]:
+def build_command(config: Config, tier: Tier, prompt: str, session_id: str) -> list[str]:
     return [
         config.claude.binary, "-p", prompt,
+        "--session-id", session_id,
         "--output-format", "json",
         "--json-schema", SCHEMA_PATH.read_text(),
         "--model", tier.model,
@@ -112,8 +122,42 @@ def build_command(config: Config, tier: Tier, prompt: str) -> list[str]:
         "--permission-mode", "dontAsk",
         "--settings", json.dumps({"disableAllHooks": True}),
         "--strict-mcp-config",
-        "--no-session-persistence",
     ]
+
+
+def build_recover_command(config: Config, tier: Tier, session_id: str) -> list[str]:
+    return [
+        config.claude.binary, "-p", RECOVER_PROMPT,
+        "--resume", session_id,
+        "--output-format", "json",
+        "--json-schema", SCHEMA_PATH.read_text(),
+        "--model", tier.model,
+        "--max-budget-usd", str(RECOVER_BUDGET_USD),
+        "--tools", "",
+        "--permission-mode", "dontAsk",
+        "--settings", json.dumps({"disableAllHooks": True}),
+        "--strict-mcp-config",
+    ]
+
+
+def delete_session(session_id: str) -> None:
+    for path in SESSIONS_DIR.glob(f"*/{session_id}*"):
+        if path.is_dir():
+            shutil.rmtree(path, ignore_errors=True)
+        elif path.name in (session_id, f"{session_id}.jsonl"):
+            path.unlink(missing_ok=True)
+
+
+def recover_output(config: Config, tier: Tier, cwd: Path, session_id: str) -> tuple[dict | None, float]:
+    try:
+        _, stdout, _ = _run_isolated(build_recover_command(config, tier, session_id), cwd, RECOVER_TIMEOUT_S)
+        raw = json.loads(stdout)
+    except (subprocess.TimeoutExpired, json.JSONDecodeError):
+        return None, 0.0
+    cost = float(raw.get("total_cost_usd") or 0.0)
+    if raw.get("is_error") or raw.get("subtype") != "success":
+        return None, cost
+    return extract_output(raw), cost
 
 
 def _run_isolated(command: list[str], cwd: Path, timeout_s: int) -> tuple[int, str, str]:
@@ -169,15 +213,22 @@ def save_failed_output(config: Config, raw: dict) -> Path:
 
 
 def run_review(config: Config, tier: Tier, cwd: Path, prompt: str) -> ClaudeResult:
+    session_id = str(uuid.uuid4())
+    try:
+        return _run_review(config, tier, cwd, prompt, session_id)
+    finally:
+        delete_session(session_id)
+
+
+def _run_review(config: Config, tier: Tier, cwd: Path, prompt: str, session_id: str) -> ClaudeResult:
     started = time.monotonic()
     timeout_minutes = config.limits.claude_timeout_minutes
     try:
         returncode, stdout, stderr = _run_isolated(
-            build_command(config, tier, prompt), cwd, timeout_minutes * 60)
+            build_command(config, tier, prompt, session_id), cwd, timeout_minutes * 60)
     except subprocess.TimeoutExpired as error:
         raise ClaudeError(f"claude passou de {timeout_minutes} min", None,
                           f"estourou o tempo de {timeout_minutes} min") from error
-    duration = time.monotonic() - started
 
     try:
         raw = json.loads(stdout)
@@ -196,9 +247,13 @@ def run_review(config: Config, tier: Tier, cwd: Path, prompt: str) -> ClaudeResu
 
     output = extract_output(raw)
     if output is None:
+        output, recover_cost = recover_output(config, tier, cwd, session_id)
+        cost = (cost or 0.0) + recover_cost
+        raw["recover_cost_usd"] = recover_cost
+    if output is None:
         dump = save_failed_output(config, raw)
         raise ClaudeError(
             f"claude não devolveu structured_output no schema (saída em {dump}): "
             f"{str(raw.get('result'))[:300]}", cost, tokens=tokens)
 
-    return ClaudeResult(output, cost, duration, raw)
+    return ClaudeResult(output, cost, time.monotonic() - started, raw)

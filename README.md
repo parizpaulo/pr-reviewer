@@ -121,6 +121,7 @@ loginctl enable-linger "$USER"            # opcional: roda sem sessão aberta
 | Fora do PR | `nit`, tamanho do PR e pedido de split ficam só no relatório local | `prompts/review.md` |
 | Passadas isoladas | negócio, arquitetura, testes e o contraditório de cada uma rodam em subagents (`Agent`) em primeiro plano (`CLAUDE_CODE_DISABLE_BACKGROUND_TASKS=1`, senão o resultado final sai sem `structured_output`), como no review interativo da greenn-review; os subagents herdam as mesmas ferramentas só de leitura e os mesmos bloqueios | `prompts/review.md`, `READ_ONLY_TOOLS` |
 | Modelo | escolhido por PR, ver "Seleção de modelo" | `[[tiers]]`, `[selection]` |
+| Resposta sem JSON | se o resultado final vem sem `structured_output` nem JSON no texto, retoma a mesma sessão (`--resume`, sem ferramentas, teto de US$ 0,5) pedindo só o JSON; se ainda faltar, salva a saída em `data/failures/`. A sessão é apagada de `~/.claude/projects/` ao fim de todo review | `RECOVER_PROMPT`, `RECOVER_BUDGET_USD` |
 
 ### Seleção de modelo
 
