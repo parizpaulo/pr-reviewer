@@ -56,6 +56,13 @@ def list_issue_comments(repo: str, since: str) -> list[dict]:
     )
 
 
+def list_repo_review_comments(repo: str, since: str) -> list[dict]:
+    return api_paginated(
+        f"repos/{repo}/pulls/comments",
+        {"since": since, "sort": "updated", "direction": "asc", "per_page": 100},
+    )
+
+
 def get_pull(repo: str, number: int) -> dict:
     return api(f"repos/{repo}/pulls/{number}")
 
@@ -114,3 +121,44 @@ def post_review_comment(repo: str, number: int, payload: dict) -> dict:
 
 def post_review(repo: str, number: int, payload: dict) -> int:
     return api(f"repos/{repo}/pulls/{number}/reviews", "POST", body=payload)["id"]
+
+
+REVIEW_THREADS_QUERY = """
+query($owner: String!, $name: String!, $number: Int!, $after: String) {
+  repository(owner: $owner, name: $name) {
+    pullRequest(number: $number) {
+      reviewThreads(first: 100, after: $after) {
+        pageInfo { hasNextPage endCursor }
+        nodes { id isResolved comments(first: 1) { nodes { databaseId author { login } } } }
+      }
+    }
+  }
+}
+"""
+RESOLVE_THREAD_MUTATION = """
+mutation($threadId: ID!) {
+  resolveReviewThread(input: {threadId: $threadId}) { thread { isResolved } }
+}
+"""
+
+
+def find_review_thread(repo: str, number: int, root_comment_id: int) -> dict | None:
+    owner, name = repo.split("/", 1)
+    after = None
+    while True:
+        variables = {"owner": owner, "name": name, "number": number}
+        if after:
+            variables["after"] = after
+        threads = graphql(REVIEW_THREADS_QUERY, variables)["data"]["repository"]["pullRequest"]["reviewThreads"]
+        for node in threads["nodes"]:
+            first = (node["comments"]["nodes"] or [{}])[0]
+            if first.get("databaseId") == root_comment_id:
+                return {"id": node["id"], "is_resolved": node["isResolved"],
+                        "root_author": (first.get("author") or {}).get("login") or ""}
+        if not threads["pageInfo"]["hasNextPage"]:
+            return None
+        after = threads["pageInfo"]["endCursor"]
+
+
+def resolve_review_thread(thread_id: str) -> None:
+    graphql(RESOLVE_THREAD_MUTATION, {"threadId": thread_id})

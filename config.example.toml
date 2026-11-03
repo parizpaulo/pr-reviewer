@@ -3,6 +3,8 @@ trigger = "@parizpaulo review"
 poll_interval_seconds = 90
 allowlist = ["parizpaulo"]
 
+resolve_commands = ["@parizpaulo coderabbit resolve", "@parizpaulo coderabbitai resolve"]
+
 [relays]
 "@parizpaulo coderabbit review" = "@coderabbitai review"
 "@parizpaulo coderabbit approve" = "@coderabbitai approve"

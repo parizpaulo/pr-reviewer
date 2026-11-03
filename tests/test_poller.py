@@ -142,5 +142,95 @@ class RelayTest(unittest.TestCase):
             make_config(relays={"@parizpaulo review": "@coderabbitai review"})
 
 
+RESOLVE = {"resolve_commands": ["@parizpaulo coderabbit resolve"]}
+
+
+def make_review_comment(comment_id=50, body="@parizpaulo coderabbit resolve", login="dev1", pr=42,
+                        in_reply_to_id=40, updated_at="2026-10-21T12:00:00Z"):
+    return {
+        "id": comment_id,
+        "body": body,
+        "user": {"login": login},
+        "html_url": f"https://github.com/org/repo/pull/{pr}#discussion_r{comment_id}",
+        "in_reply_to_id": in_reply_to_id,
+        "updated_at": updated_at,
+    }
+
+
+class ResolveTest(unittest.TestCase):
+    def setUp(self):
+        self.config = make_config(**RESOLVE)
+        self.state = State(":memory:")
+        self.state.set_cursor("org/repo", "2026-10-21T11:00:00Z")
+        self.gh = mock.patch.object(poller, "gh").start()
+        self.addCleanup(mock.patch.stopall)
+        self.gh.list_issue_comments.return_value = []
+        self.gh.find_review_thread.return_value = {
+            "id": "PRRT_1", "is_resolved": False, "root_author": "coderabbitai"}
+
+    def poll(self, review_comments, dry_run=False):
+        self.gh.list_repo_review_comments.return_value = review_comments
+        return poll_repo("org/repo", self.config, self.state, dry_run)
+
+    def test_resolves_coderabbit_thread_once(self):
+        comment = make_review_comment(body="  @ParizPaulo  CodeRabbit resolve ")
+        self.assertEqual(self.poll([comment]), [])
+        self.poll([comment])
+        self.gh.find_review_thread.assert_called_once_with("org/repo", 42, 40)
+        self.gh.resolve_review_thread.assert_called_once_with("PRRT_1")
+        self.assertTrue(self.state.is_comment_processed(50))
+        self.assertEqual(self.state.summary()["jobs"], {})
+
+    def test_ignores_thread_not_started_by_coderabbit(self):
+        self.gh.find_review_thread.return_value = {
+            "id": "PRRT_1", "is_resolved": False, "root_author": "dev2"}
+        self.poll([make_review_comment()])
+        self.gh.resolve_review_thread.assert_not_called()
+        self.assertTrue(self.state.is_comment_processed(50))
+
+    def test_already_resolved_thread_is_not_resolved_again(self):
+        self.gh.find_review_thread.return_value = {
+            "id": "PRRT_1", "is_resolved": True, "root_author": "coderabbitai[bot]"}
+        self.poll([make_review_comment()])
+        self.gh.resolve_review_thread.assert_not_called()
+        self.assertTrue(self.state.is_comment_processed(50))
+
+    def test_requires_allowlist_exact_text_and_reply(self):
+        self.poll([make_review_comment(comment_id=1, login="stranger"),
+                   make_review_comment(comment_id=2, body="@parizpaulo coderabbit resolve isso"),
+                   make_review_comment(comment_id=3, in_reply_to_id=None),
+                   make_review_comment(comment_id=4, body="@parizpaulo review")])
+        self.gh.find_review_thread.assert_not_called()
+        self.gh.resolve_review_thread.assert_not_called()
+        self.assertEqual(self.state.summary()["jobs"], {})
+
+    def test_failed_resolve_is_retried_on_next_poll(self):
+        self.gh.resolve_review_thread.side_effect = GhError(["api"], 1, "HTTP 502")
+        with self.assertRaises(GhError):
+            self.poll([make_review_comment()])
+        self.assertFalse(self.state.is_comment_processed(50))
+
+    def test_dry_run_does_not_resolve(self):
+        self.poll([make_review_comment()], dry_run=True)
+        self.gh.resolve_review_thread.assert_not_called()
+        self.assertFalse(self.state.is_comment_processed(50))
+
+    def test_review_comments_move_cursor(self):
+        self.poll([make_review_comment(updated_at="2026-10-21T12:10:00Z")])
+        self.assertEqual(self.state.get_cursor("org/repo"), "2026-10-21T12:08:00Z")
+
+    def test_skips_review_comments_without_resolve_commands(self):
+        self.config = make_config()
+        self.poll([make_review_comment()])
+        self.gh.list_repo_review_comments.assert_not_called()
+
+    def test_shipped_configs_have_resolve_commands(self):
+        root = Path(__file__).resolve().parent.parent
+        for name in ("config.toml", "config.example.toml"):
+            commands = load_config(root / name).resolve_commands
+            self.assertIn("@parizpaulo coderabbit resolve", commands)
+            self.assertIn("@parizpaulo coderabbitai resolve", commands)
+
+
 if __name__ == "__main__":
     unittest.main()

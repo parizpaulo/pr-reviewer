@@ -66,6 +66,7 @@ class Config:
     ignore_globs: tuple[str, ...] = ()
     data_dir: Path = PROJECT_ROOT / "data"
     relays: dict[str, str] = field(default_factory=dict)
+    resolve_commands: frozenset[str] = frozenset()
 
     def repo(self, name: str) -> RepoConfig | None:
         return next((repo for repo in self.repos if repo.name == name), None)
@@ -123,6 +124,10 @@ def parse_config(raw: dict) -> Config:
         raise ConfigError("[relays] não pode repetir o trigger do review")
     if any(not command or not reply for command, reply in relays.items()):
         raise ConfigError("[relays] com comando ou resposta vazia")
+    resolve_commands = frozenset(" ".join(command.split()).lower()
+                                 for command in raw.get("resolve_commands", ()))
+    if "" in resolve_commands:
+        raise ConfigError("resolve_commands com comando vazio")
 
     return Config(
         github_user=raw["github_user"],
@@ -137,4 +142,5 @@ def parse_config(raw: dict) -> Config:
         ignore_globs=tuple(raw.get("ignore", {}).get("globs", ())),
         data_dir=data_dir,
         relays=relays,
+        resolve_commands=resolve_commands,
     )

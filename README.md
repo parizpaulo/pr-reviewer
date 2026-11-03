@@ -89,11 +89,12 @@ loginctl enable-linger "$USER"            # opcional: roda sem sessão aberta
 |---|---|---|
 | Allowlist | comando de quem não está na lista é ignorado em silêncio | `allowlist` |
 | Texto exato | só o comando sozinho dispara (espaços e maiúsculas ignorados); menção no meio de texto não dispara | `trigger` |
-| Só conversa do PR | comentário em issue ou em linha de review não dispara | — |
+| Só conversa do PR | comentário em issue ou em linha de review não dispara review | — |
 | Comentário processado uma vez | cada comentário dispara no máximo um job; editar o comentário não redispara | — |
 | Histórico ignorado | no primeiro poll de cada repo o cursor começa em "agora" | `reset-cursor [repo]` |
 | Máquina desligada | comandos feitos com o daemon parado são pegos no próximo poll | `poll_interval_seconds` |
 | Repasse para o CodeRabbit | `@parizpaulo coderabbit review`, `approve` ou `pause` (ou `coderabbitai` no lugar de `coderabbit`) de alguém da allowlist faz a conta do Paulo comentar `@coderabbitai review`, `approve` ou `pause` no mesmo PR; não cria job, não conta nos limites e roda mesmo com o daemon pausado; se o GitHub recusar, tenta de novo no próximo poll | `[relays]` |
+| Resolver thread do CodeRabbit | `@parizpaulo coderabbit resolve` (ou `coderabbitai resolve`) respondido dentro de uma thread de review aberta pelo CodeRabbit, por alguém da allowlist, faz a conta do Paulo dar "Resolve conversation" nela; thread de outro autor ou comando fora de resposta é ignorado; não cria job, não conta nos limites e roda mesmo com o daemon pausado; se o GitHub recusar, tenta de novo no próximo poll | `resolve_commands` |
 
 ### Limites
 

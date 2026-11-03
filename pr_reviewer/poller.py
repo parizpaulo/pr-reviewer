@@ -12,11 +12,13 @@ log = logging.getLogger(__name__)
 
 CURSOR_OVERLAP = timedelta(minutes=2)
 PULL_URL = re.compile(r"/pull/(\d+)(?:#|$)")
+CODERABBIT_LOGIN = "coderabbitai"
 
 
 class Verdict(Enum):
     TRIGGER = "trigger"
     RELAY = "relay"
+    RESOLVE = "resolve"
     NOT_PULL_REQUEST = "not_pull_request"
     NOT_COMMAND = "not_command"
     NOT_ALLOWED = "not_allowed"
@@ -47,6 +49,61 @@ def classify_comment(comment: dict, config: Config) -> Classification:
     if reply is not None:
         return Classification(Verdict.RELAY, pr, reply)
     return Classification(Verdict.TRIGGER, pr)
+
+
+def classify_review_comment(comment: dict, config: Config) -> Classification:
+    match = PULL_URL.search(comment.get("html_url", ""))
+    if not match:
+        return Classification(Verdict.NOT_PULL_REQUEST)
+    pr = int(match.group(1))
+    body = " ".join((comment.get("body") or "").split()).lower()
+    if body not in config.resolve_commands or not comment.get("in_reply_to_id"):
+        return Classification(Verdict.NOT_COMMAND, pr)
+    if comment_author(comment).lower() not in config.allowlist:
+        return Classification(Verdict.NOT_ALLOWED, pr)
+    return Classification(Verdict.RESOLVE, pr)
+
+
+def is_coderabbit(login: str) -> bool:
+    return login.lower().removesuffix("[bot]") == CODERABBIT_LOGIN
+
+
+def resolve_thread(repo: str, comment: dict, classification: Classification, state: State,
+                   dry_run: bool) -> None:
+    user = comment_author(comment)
+    thread = gh.find_review_thread(repo, classification.pr, comment["in_reply_to_id"])
+    if thread is None or not is_coderabbit(thread["root_author"]):
+        log.info("%s#%s: resolve de %s ignorado (thread não é do CodeRabbit)", repo,
+                 classification.pr, user)
+        if not dry_run:
+            state.mark_comment_processed(comment["id"], repo, classification.pr, user, "resolve_ignored")
+        return
+    if dry_run:
+        log.info("[dry-run] %s#%s: resolveria a thread %s a pedido de %s", repo, classification.pr,
+                 thread["id"], user)
+        return
+    if not thread["is_resolved"]:
+        gh.resolve_review_thread(thread["id"])
+    state.mark_comment_processed(comment["id"], repo, classification.pr, user, "resolve")
+    log.info("%s#%s: thread %s resolvida a pedido de %s (comentário %s)", repo, classification.pr,
+             thread["id"], user, comment["id"])
+
+
+def poll_review_comments(repo: str, comments: list[dict], config: Config, state: State,
+                         dry_run: bool) -> None:
+    for comment in comments:
+        try:
+            classification = classify_review_comment(comment, config)
+        except (KeyError, TypeError, ValueError) as error:
+            log.warning("%s: comentário de review %s ignorado (formato inesperado: %s)",
+                        repo, comment.get("id"), error)
+            continue
+        if classification.verdict is Verdict.NOT_ALLOWED:
+            log.info("%s#%s: resolve de %s ignorado (fora da allowlist)",
+                     repo, classification.pr, comment_author(comment))
+        if classification.verdict is not Verdict.RESOLVE or state.is_comment_processed(comment["id"]):
+            continue
+        resolve_thread(repo, comment, classification, state, dry_run)
 
 
 def relay(repo: str, comment: dict, classification: Classification, state: State, dry_run: bool) -> None:
@@ -115,8 +172,11 @@ def poll_repo(repo: str, config: Config, state: State, dry_run: bool = False) ->
                  repo, classification.pr, job_id, comment["id"], user)
         enqueued.append(job_id)
 
+    review_comments = gh.list_repo_review_comments(repo, since) if config.resolve_commands else []
+    poll_review_comments(repo, review_comments, config, state, dry_run)
+
     if not dry_run:
-        state.set_cursor(repo, next_cursor(since, comments))
+        state.set_cursor(repo, next_cursor(since, comments + review_comments))
     return enqueued
 
 
