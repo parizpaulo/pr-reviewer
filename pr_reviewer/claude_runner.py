@@ -13,9 +13,10 @@ from .usage import extract_tokens
 PROMPTS_DIR = PROJECT_ROOT / "prompts"
 PROMPT_PATH = PROMPTS_DIR / "review.md"
 SCHEMA_PATH = PROJECT_ROOT / "schema" / "review.json"
+CLAUDE_ENV = {"CLAUDE_CODE_DISABLE_BACKGROUND_TASKS": "1"}
 
 READ_ONLY_TOOLS = [
-    "Read", "Glob", "Grep", "Skill",
+    "Read", "Glob", "Grep", "Skill", "Agent",
     "Bash(git diff *)", "Bash(git log *)", "Bash(git show *)", "Bash(git merge-base *)",
     "Bash(git rev-parse *)", "Bash(git blame *)", "Bash(git status *)", "Bash(git ls-files *)",
     "Bash(gh pr view *)", "Bash(gh pr diff *)",
@@ -31,7 +32,7 @@ UNSAFE_GIT_ARGS = [
     "--exec", "--upload-pack", "--receive-pack", "--config-env",
 ]
 BLOCKED_TOOLS = [
-    "Edit", "Write", "NotebookEdit", "Agent", "WebFetch", "WebSearch",
+    "Edit", "Write", "NotebookEdit", "WebFetch", "WebSearch",
     *(f"Read({path})" for path in SECRET_PATHS),
     *(f"Bash(git *{arg}*)" for arg in UNSAFE_GIT_ARGS),
     "Bash(git * -O*)", "Bash(git -c *)",
@@ -117,7 +118,8 @@ def build_command(config: Config, tier: Tier, prompt: str) -> list[str]:
 
 def _run_isolated(command: list[str], cwd: Path, timeout_s: int) -> tuple[int, str, str]:
     process = subprocess.Popen(command, cwd=cwd, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                               stdin=subprocess.DEVNULL, text=True, start_new_session=True)
+                               stdin=subprocess.DEVNULL, text=True, start_new_session=True,
+                               env={**os.environ, **CLAUDE_ENV})
     try:
         stdout, stderr = process.communicate(timeout=timeout_s)
     except subprocess.TimeoutExpired:

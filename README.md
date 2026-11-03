@@ -119,7 +119,7 @@ loginctl enable-linger "$USER"            # opcional: roda sem sessão aberta
 | Contraditório | achado da `code-review-techfin` passa pela mesma barra de evidência e contraditório da `greenn-review` | `prompts/review.md` |
 | Arquivos ignorados | testes de back e front, lockfiles, gerados, minificados e assets ficam fora do review e da contagem; o Claude ainda lê os testes para avaliar cobertura | `ignore.globs` (`fnmatch`, `*` casa `/`) |
 | Fora do PR | `nit`, tamanho do PR e pedido de split ficam só no relatório local | `prompts/review.md` |
-| Sem subagents | passadas e contraditório rodam no contexto principal | `prompts/review.md` |
+| Passadas isoladas | negócio, arquitetura, testes e o contraditório de cada uma rodam em subagents (`Agent`) em primeiro plano (`CLAUDE_CODE_DISABLE_BACKGROUND_TASKS=1`, senão o resultado final sai sem `structured_output`), como no review interativo da greenn-review; os subagents herdam as mesmas ferramentas só de leitura e os mesmos bloqueios | `prompts/review.md`, `READ_ONLY_TOOLS` |
 | Modelo | escolhido por PR, ver "Seleção de modelo" | `[[tiers]]`, `[selection]` |
 
 ### Seleção de modelo
@@ -187,7 +187,7 @@ Antes de chamar o Claude, o daemon mede o que vai ser revisado (linhas e arquivo
 
 | Regra | Comportamento | Onde |
 |---|---|---|
-| Ferramentas só de leitura | o Claude headless só tem `Read`, `Glob`, `Grep`, `Skill` e `git`/`gh` de leitura; `Edit`, `Write`, `Agent` e web bloqueados | `READ_ONLY_TOOLS`, `BLOCKED_TOOLS` |
+| Ferramentas só de leitura | o Claude headless só tem `Read`, `Glob`, `Grep`, `Skill`, `Agent` e `git`/`gh` de leitura; `Edit`, `Write` e web bloqueados, inclusive nos subagents | `READ_ONLY_TOOLS`, `BLOCKED_TOOLS` |
 | Modo de permissão | todo `claude -p` roda com `--permission-mode dontAsk`, que nega o que não está na allowlist; sem isso um `defaultMode: bypassPermissions` no `~/.claude/settings.json` libera qualquer ferramenta fora de `BLOCKED_TOOLS`, inclusive nos subagents | `build_command`, `feedback.py` |
 | Arquivos sensíveis | leitura negada em `~/.ssh`, `~/.config/gh`, `~/.aws`, credenciais do Claude, históricos de shell, `.env`, chaves | `SECRET_PATHS` |
 | Flags perigosas do git | `--output`, `--no-index`, `--contents`, `-O`, `--ext-diff`, `-c` e afins negadas (escrevem arquivo, leem fora do repo ou executam comando) | `UNSAFE_GIT_ARGS` |
@@ -237,4 +237,4 @@ Os dados ficam em `posted_comments` no `state.db`.
 
 ## Claude headless
 
-`claude -p` roda dentro do worktree com `--json-schema schema/review.json`, `--settings '{"disableAllHooks": true}'` e `--strict-mcp-config` (sem hooks, plugins de contexto ou MCPs), ferramentas só de leitura e sem subagents. O prompt fica em `prompts/review.md`, com o escopo em `prompts/scope_full.md` ou `prompts/scope_rereview.md`.
+`claude -p` roda dentro do worktree com `--json-schema schema/review.json`, `--settings '{"disableAllHooks": true}'` e `--strict-mcp-config` (sem hooks, plugins de contexto ou MCPs), ferramentas só de leitura e subagents para as passadas isoladas. O prompt fica em `prompts/review.md`, com o escopo em `prompts/scope_full.md` ou `prompts/scope_rereview.md`.

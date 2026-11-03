@@ -56,5 +56,14 @@ class RunReviewTest(unittest.TestCase):
         self.assertEqual([json.loads(path.read_text()) for path in dumps], [raw])
 
 
+class RunIsolatedTest(unittest.TestCase):
+    def test_disables_background_subagents(self):
+        process = mock.Mock(returncode=0)
+        process.communicate.return_value = ("{}", "")
+        with mock.patch.object(claude_runner.subprocess, "Popen", return_value=process) as popen:
+            claude_runner._run_isolated(["claude"], Path("."), 10)
+        self.assertEqual(popen.call_args.kwargs["env"]["CLAUDE_CODE_DISABLE_BACKGROUND_TASKS"], "1")
+
+
 if __name__ == "__main__":
     unittest.main()
