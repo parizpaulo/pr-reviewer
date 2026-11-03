@@ -1,5 +1,6 @@
 import json
 import os
+import re
 import signal
 import subprocess
 import time
@@ -36,6 +37,7 @@ BLOCKED_TOOLS = [
     "Bash(git * -O*)", "Bash(git -c *)",
 ]
 MAX_PREVIOUS_COMMENTS = 40
+JSON_FENCE = re.compile(r"```(?:json)?\s*(\{.*?\})\s*```", re.DOTALL)
 
 
 class ClaudeError(RuntimeError):
@@ -124,6 +126,45 @@ def _run_isolated(command: list[str], cwd: Path, timeout_s: int) -> tuple[int, s
     return process.returncode, stdout, stderr
 
 
+def _valid_output(value: object) -> dict | None:
+    if isinstance(value, dict) and isinstance(value.get("comments"), list):
+        return value
+    return None
+
+
+def _json_candidates(text: str) -> list[str]:
+    stripped = text.strip()
+    candidates = [stripped, *reversed(JSON_FENCE.findall(text))]
+    start, end = stripped.find("{"), stripped.rfind("}")
+    if 0 <= start < end:
+        candidates.append(stripped[start:end + 1])
+    return candidates
+
+
+def extract_output(raw: dict) -> dict | None:
+    output = _valid_output(raw.get("structured_output"))
+    if output is not None or not isinstance(raw.get("result"), str):
+        return output
+    for candidate in _json_candidates(raw["result"]):
+        try:
+            output = _valid_output(json.loads(candidate))
+        except json.JSONDecodeError:
+            continue
+        if output is not None:
+            output.setdefault("general", [])
+            output.setdefault("report_markdown", "")
+            return output
+    return None
+
+
+def save_failed_output(config: Config, raw: dict) -> Path:
+    folder = config.data_dir / "failures"
+    folder.mkdir(parents=True, exist_ok=True)
+    path = folder / f"claude-{time.strftime('%Y%m%d-%H%M%S')}-{os.getpid()}.json"
+    path.write_text(json.dumps(raw, ensure_ascii=False, indent=2))
+    return path
+
+
 def run_review(config: Config, tier: Tier, cwd: Path, prompt: str) -> ClaudeResult:
     started = time.monotonic()
     timeout_minutes = config.limits.claude_timeout_minutes
@@ -150,8 +191,11 @@ def run_review(config: Config, tier: Tier, cwd: Path, prompt: str) -> ClaudeResu
             f"claude terminou com {raw.get('subtype')}: {str(raw.get('result'))[:300]}", cost, public,
             tokens)
 
-    output = raw.get("structured_output")
-    if not isinstance(output, dict) or not isinstance(output.get("comments"), list):
-        raise ClaudeError("claude não devolveu structured_output no schema", cost, tokens=tokens)
+    output = extract_output(raw)
+    if output is None:
+        dump = save_failed_output(config, raw)
+        raise ClaudeError(
+            f"claude não devolveu structured_output no schema (saída em {dump}): "
+            f"{str(raw.get('result'))[:300]}", cost, tokens=tokens)
 
     return ClaudeResult(output, cost, duration, raw)
