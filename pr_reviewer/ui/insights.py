@@ -140,6 +140,42 @@ def _curation_groups(findings: list[dict], key_of, labels: dict | None = None) -
             for name, group in buckets.items()]
 
 
+REPEAT_WINDOW_DAYS = 14
+REPEAT_MIN = 3
+
+
+def _by_dev(rows: list[dict]) -> list[dict]:
+    devs: dict[str, list[dict]] = defaultdict(list)
+    for row in rows:
+        if row["reply_author"]:
+            devs[row["reply_author"]].append(row)
+    result = []
+    for dev, dev_rows in devs.items():
+        types = _quality_group(dev_rows, "skill", {"ambas": "as duas skills"})
+        result.append({"name": dev, "posted": len(dev_rows),
+                       "useful": sum(item["useful"] for item in types),
+                       "rejected": sum(item["rejected"] for item in types),
+                       "ignored": sum(item["ignored"] for item in types),
+                       "types": types})
+    return sorted(result, key=lambda item: (-item["posted"], item["name"]))
+
+
+def repeats(store: UiStore, today: date | None = None) -> list[dict]:
+    today = today or date.today()
+    since, until = period_bounds((today - timedelta(days=REPEAT_WINDOW_DAYS - 1)).isoformat(), today.isoformat(), today)
+    rows = store.query(
+        "SELECT reply_author, skill FROM posted_comments "
+        "WHERE reply_author IS NOT NULL AND posted_at >= ? AND posted_at < ?",
+        (since, until),
+    )
+    counts: dict[tuple[str, str], int] = defaultdict(int)
+    for row in rows:
+        counts[(row["reply_author"], row["skill"] or "sem informação")] += 1
+    alerts = [{"dev": dev, "skill": skill, "count": count}
+              for (dev, skill), count in counts.items() if count >= REPEAT_MIN]
+    return sorted(alerts, key=lambda item: (-item["count"], item["dev"], item["skill"]))
+
+
 def _week_start(finished_at: str) -> str:
     day = date.fromisoformat(finished_at[:10])
     return (day - timedelta(days=day.weekday())).isoformat()
@@ -224,6 +260,9 @@ def quality(store: UiStore, start: str | None, end: str | None) -> dict:
             key=lambda item: (-item["total"], item["name"]),
         ),
         "trends": trends(store),
+        "by_dev": _by_dev(rows),
+        "unattributed": sum(1 for row in rows if not row["reply_author"]),
+        "repeats": repeats(store),
         "curation_by_week": sorted(
             _curation_groups(findings, lambda finding: _week_start(finding["finished_at"])),
             key=lambda item: item["name"],

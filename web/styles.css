@@ -858,6 +858,8 @@ textarea[readonly] { border-color: var(--border); color: var(--muted); resize: n
 .mini-table th { text-align: left; color: var(--faint); font-weight: 500; font-size: 12px; padding: 6px 0; }
 .mini-table td { padding: 8px 0; border-top: 1px solid var(--border); }
 .mini-table .num { text-align: right; font-family: var(--font-mono); padding-left: 12px; }
+.mini-table .dev-row td { font-weight: 600; padding-top: 12px; }
+.mini-table .dev-type td:first-child { padding-left: 16px; color: var(--muted); }
 
 .outcome-badge { display: inline-flex; align-items: center; gap: 6px; height: 24px; padding: 0 10px; border-radius: var(--radius-sm); font-size: 12px; font-weight: 500; white-space: nowrap; background: var(--neutral-bg); color: var(--muted); }
 .outcome-badge::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }

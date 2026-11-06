@@ -158,7 +158,9 @@ def _replies(review_comments: list[dict], github_user: str) -> dict[int, dict]:
             continue
         entry = by_parent.setdefault(parent, {"texts": [], "body": (own.get(parent) or {}).get("body")})
         entry["texts"].append(comment.get("body") or "")
-    return {parent: {"text": "\n---\n".join(entry["texts"])[:MAX_REPLY_CHARS], "body": entry["body"]}
+        entry["author"] = None if author.endswith("[bot]") else author
+    return {parent: {"text": "\n---\n".join(entry["texts"])[:MAX_REPLY_CHARS], "body": entry["body"],
+                     "author": entry["author"]}
             for parent, entry in by_parent.items()}
 
 
@@ -227,6 +229,9 @@ def collect(config: Config, query: Callable[..., list[dict]], execute: Execute) 
         for row in comments:
             reply = replies.get(row["comment_id"])
             row["body"] = row["body"] or bodies.get(row["comment_id"])
+            if reply and reply["author"] and reply["author"] != row["reply_author"]:
+                execute("UPDATE posted_comments SET reply_author = ? WHERE comment_id = ?",
+                        (reply["author"], row["comment_id"]))
             if reply and reply["text"] != row["reply_text"]:
                 to_classify.append({"id": row["comment_id"], "reply": reply["text"], "body": row["body"]})
             changed = row["code_changed"]

@@ -277,6 +277,37 @@ export function createInsights({ api, h, renderSegmented, toast, openReview, ope
         h("td", {}, item.flags.map((flag) => h("span", { class: "outcome-badge", "data-tone": TREND_FLAGS[flag].tone }, TREND_FLAGS[flag].label)))))));
   }
 
+  function repeatTable(alerts) {
+    if (!alerts.length) {
+      return h("p", { class: "ranking-empty" }, "Nenhum dev recebeu o mesmo tipo de retorno 3 vezes ou mais nos últimos 14 dias.");
+    }
+    return h("table", { class: "mini-table" },
+      h("thead", {}, h("tr", {}, h("th", {}, "Dev"), h("th", {}, "Tipo"), h("th", { class: "num" }, "Ocorrências"))),
+      h("tbody", {}, alerts.map((alert) => h("tr", {},
+        h("td", {}, alert.dev),
+        h("td", {}, SEVERITY_LABELS[alert.skill] || alert.skill),
+        h("td", { class: "num" }, h("span", { class: "outcome-badge", "data-tone": "rejected" }, alert.count))))));
+  }
+
+  function devTable(devs) {
+    if (!devs.length) {
+      return h("p", { class: "ranking-empty" }, "Nenhuma resposta de dev identificada nesse período.");
+    }
+    const row = (item, className) => h("tr", { class: className },
+      h("td", {}, item.name),
+      h("td", { class: "num" }, item.posted),
+      h("td", { class: "num" }, item.useful),
+      h("td", { class: "num" }, item.rejected),
+      h("td", { class: "num" }, item.ignored));
+    return h("table", { class: "mini-table dev-table" },
+      h("thead", {}, h("tr", {}, h("th", {}, "Dev / tipo"), h("th", { class: "num" }, "Total"),
+        h("th", { class: "num" }, "Acertos"), h("th", { class: "num" }, "Contest."), h("th", { class: "num" }, "Ignor."))),
+      h("tbody", {}, devs.flatMap((dev) => [
+        row(dev, "dev-row"),
+        ...dev.types.map((type) => row({ ...type, name: SEVERITY_LABELS[type.name] || type.name }, "dev-type")),
+      ])));
+  }
+
   async function loadQualityPage() {
     renderPeriod("quality", loadQualityPage);
     let report;
@@ -315,6 +346,16 @@ export function createInsights({ api, h, renderSegmented, toast, openReview, ope
         h("h2", {}, "Erros nas últimas 4 semanas"),
         h("p", { class: "muted-note" }, "Erro = contestado ou ignorado, sobre os comentários julgados. Sinal: sumiu (tinha histórico, zero comentários na janela) ou subiu (taxa subiu 20 pontos ou mais contra as 4 semanas anteriores)."),
         trendTable(report.trends)),
+    );
+    document.getElementById("quality-devs").replaceChildren(
+      h("section", { class: "ranking" },
+        h("h2", {}, "Alertas de repetição"),
+        h("p", { class: "muted-note" }, "Mesmo dev, mesmo tipo de retorno, 3 vezes ou mais em 14 dias. Só entra quem respondeu ao comentário."),
+        repeatTable(report.repeats)),
+      h("section", { class: "ranking" },
+        h("h2", {}, "Retornos por dev"),
+        h("p", { class: "muted-note" }, `${whole.format(report.unattributed)} comentários sem dev identificado (ninguém respondeu).`),
+        devTable(report.by_dev)),
     );
     const body = document.getElementById("quality-rows");
     if (!report.comments.length) {

@@ -99,6 +99,19 @@ class CollectTest(unittest.TestCase):
         self.assertEqual(feedback.outcome(rows[2]), "rejected")
         self.assertEqual(feedback.outcome(rows[3]), "pending")
 
+    def test_collect_stores_who_replied(self):
+        feedback.collect(self.config, self.state.query, self.state.execute)
+        rows = self.rows()
+        self.assertEqual((rows[1]["reply_author"], rows[2]["reply_author"], rows[3]["reply_author"]),
+                         ("dev1", "dev2", None))
+
+    def test_bot_replies_have_no_author(self):
+        comments = [
+            {"id": 1, "body": "Falta guard.", "user": {"login": "parizpaulo"}},
+            {"id": 2, "in_reply_to_id": 1, "body": "ok", "user": {"login": "coderabbitai[bot]"}},
+        ]
+        self.assertIsNone(feedback._replies(comments, "parizpaulo")[1]["author"])
+
     def test_same_reply_is_not_classified_twice(self):
         feedback.collect(self.config, self.state.query, self.state.execute)
         feedback.collect(self.config, self.state.query, self.state.execute)

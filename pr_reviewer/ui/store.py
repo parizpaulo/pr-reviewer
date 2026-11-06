@@ -71,6 +71,9 @@ class UiStore:
                     self._conn.execute(f"ALTER TABLE ui_reviews ADD COLUMN {name} INTEGER")
             if "since_sha" not in columns:
                 self._conn.execute("ALTER TABLE ui_reviews ADD COLUMN since_sha TEXT")
+            posted_columns = {row["name"] for row in self._conn.execute("PRAGMA table_info(posted_comments)")}
+            if "reply_author" not in posted_columns:
+                self._conn.execute("ALTER TABLE posted_comments ADD COLUMN reply_author TEXT")
 
     def _execute(self, sql: str, params: tuple = ()) -> sqlite3.Cursor:
         with self._lock:

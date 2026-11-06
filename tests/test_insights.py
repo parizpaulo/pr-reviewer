@@ -1,7 +1,7 @@
 import json
 import tempfile
 import unittest
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 from pathlib import Path
 
 from pr_reviewer import feedback
@@ -178,6 +178,52 @@ class CurationTest(unittest.TestCase):
         report = insights.quality(self.store, self.today, self.today)
         self.assertIsNone(report["curation"]["discard_rate"])
         self.assertEqual(report["curation"]["pending"], 1)
+
+
+class DevTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.store = UiStore(Path(self.tmp.name) / "state.db")
+        self.next_id = 1
+        self.now = to_iso(utc_now())
+
+    def _post(self, dev: str | None, skill: str, verdict: str | None = None, posted_at: str | None = None) -> None:
+        self.store.execute(
+            "INSERT INTO posted_comments (comment_id, kind, source, repo, pr, posted_at, skill, reply_author, reply_verdict) "
+            "VALUES (?, 'inline', 'ui', 'greenn-company/app', 1, ?, ?, ?, ?)",
+            (self.next_id, posted_at or self.now, skill, dev, verdict),
+        )
+        self.next_id += 1
+
+    def test_groups_returns_by_dev_and_type(self):
+        self._post("dev1", "greenn-review", "accepted")
+        self._post("dev1", "regra:x", "contested")
+        self._post("dev2", "greenn-review", "accepted")
+        self._post(None, "greenn-review", "accepted")
+        report = insights.quality(self.store, date.today().isoformat(), date.today().isoformat())
+        devs = {item["name"]: item for item in report["by_dev"]}
+        self.assertEqual(list(devs), ["dev1", "dev2"])
+        self.assertEqual((devs["dev1"]["posted"], devs["dev1"]["useful"], devs["dev1"]["rejected"]), (2, 1, 1))
+        self.assertEqual({item["name"] for item in devs["dev1"]["types"]}, {"greenn-review", "regra:x"})
+        self.assertEqual(report["unattributed"], 1)
+
+    def test_repeat_alert_needs_three_in_window(self):
+        today = date.today()
+        for _ in range(3):
+            self._post("dev1", "regra:x", "contested")
+        self._post("dev1", "greenn-review", "accepted")
+        self._post("dev2", "regra:x")
+        old = to_iso(datetime.combine(today - timedelta(days=30), datetime.min.time()))
+        for _ in range(3):
+            self._post("dev2", "regra:x", posted_at=old)
+        self.assertEqual(insights.repeats(self.store, today), [{"dev": "dev1", "skill": "regra:x", "count": 3}])
+
+    def test_repeat_alert_appears_in_quality_report(self):
+        for _ in range(3):
+            self._post("dev1", "regra:x")
+        report = insights.quality(self.store, date.today().isoformat(), date.today().isoformat())
+        self.assertEqual(report["repeats"], [{"dev": "dev1", "skill": "regra:x", "count": 3}])
 
 
 class TrendTest(unittest.TestCase):

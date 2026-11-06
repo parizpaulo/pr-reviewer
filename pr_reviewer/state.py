@@ -68,7 +68,8 @@ CREATE TABLE IF NOT EXISTS posted_comments (
     body TEXT,
     reply_text TEXT,
     reply_verdict TEXT,
-    reply_reason TEXT
+    reply_reason TEXT,
+    reply_author TEXT
 );
 CREATE TABLE IF NOT EXISTS review_rules (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -174,7 +175,7 @@ class State:
             if missing:
                 self._conn.execute(BACKFILL_REQUESTER)
             posted_columns = {row["name"] for row in self._conn.execute("PRAGMA table_info(posted_comments)")}
-            for name in ("body", "reply_text", "reply_verdict", "reply_reason"):
+            for name in ("body", "reply_text", "reply_verdict", "reply_reason", "reply_author"):
                 if name not in posted_columns:
                     self._conn.execute(f"ALTER TABLE posted_comments ADD COLUMN {name} TEXT")
 
