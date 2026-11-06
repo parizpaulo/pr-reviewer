@@ -180,5 +180,48 @@ class CurationTest(unittest.TestCase):
         self.assertEqual(report["curation"]["pending"], 1)
 
 
+class TrendTest(unittest.TestCase):
+    TODAY = date(2026, 11, 6)
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.store = UiStore(Path(self.tmp.name) / "state.db")
+        self.next_id = 1
+
+    def _post(self, day: str, skill: str, verdict: str | None = None, final: int = 0) -> None:
+        self.store.execute(
+            "INSERT INTO posted_comments (comment_id, kind, source, repo, pr, posted_at, skill, reply_verdict, final) "
+            "VALUES (?, 'inline', 'ui', 'greenn-company/app', 1, ?, ?, ?, ?)",
+            (self.next_id, f"{day}T12:00:00Z", skill, verdict, final),
+        )
+        self.next_id += 1
+
+    def test_sumiu_and_subiu_flags(self):
+        for _ in range(3):
+            self._post("2026-09-20", "sumiu-skill")
+        for _ in range(3):
+            self._post("2026-09-20", "subiu-skill", "accepted")
+        for _ in range(3):
+            self._post("2026-10-20", "subiu-skill", "contested")
+        for _ in range(2):
+            self._post("2026-10-20", "estavel", "accepted")
+        self._post("2026-10-21", "estavel", "accepted")
+        report = insights.trends(self.store, self.TODAY)
+        flags = {item["name"]: item["flags"] for item in report["skills"]}
+        self.assertEqual(flags, {"subiu-skill": ["subiu"], "sumiu-skill": ["sumiu"], "estavel": []})
+
+    def test_weeks_window_and_error_rate(self):
+        self._post("2026-10-20", "subiu-skill", "contested")
+        self._post("2026-10-21", "subiu-skill", "accepted")
+        self._post("2026-11-03", "subiu-skill", final=1)
+        report = insights.trends(self.store, self.TODAY)
+        self.assertEqual(report["weeks"], ["2026-10-12", "2026-10-19", "2026-10-26", "2026-11-02"])
+        item = report["skills"][0]
+        self.assertEqual([week["posted"] for week in item["weeks"]], [0, 2, 0, 1])
+        self.assertEqual(item["window"], {"posted": 3, "errors": 2, "judged": 3, "error_rate": 0.667})
+        self.assertEqual(item["flags"], [])
+
+
 if __name__ == "__main__":
     unittest.main()

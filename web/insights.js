@@ -254,6 +254,29 @@ export function createInsights({ api, h, renderSegmented, toast, openReview, ope
         : h("p", { class: "ranking-empty" }, "Nenhum finding gerado nesse período."));
   }
 
+  const TREND_FLAGS = { subiu: { label: "subiu", tone: "rejected" }, sumiu: { label: "sumiu", tone: "ignored" } };
+
+  function weekLabel(week) {
+    return `${week.slice(8)}/${week.slice(5, 7)}`;
+  }
+
+  function trendTable(trends) {
+    if (!trends.skills.length) {
+      return h("p", { class: "ranking-empty" }, "Nenhum comentário publicado nas últimas semanas.");
+    }
+    return h("table", { class: "mini-table trend-table" },
+      h("thead", {}, h("tr", {}, h("th", {}, "Skill"),
+        ...trends.weeks.map((week) => h("th", { class: "num" }, `sem. ${weekLabel(week)}`)),
+        h("th", { class: "num" }, "Janela"), h("th", {}, "Sinal"))),
+      h("tbody", {}, trends.skills.map((item) => h("tr", {},
+        h("td", {}, SEVERITY_LABELS[item.name] || item.name),
+        ...item.weeks.map((week) => h("td", { class: "num", title: week.judged ? `${week.errors} de ${week.judged} julgados · ${week.posted} publicados` : `${week.posted} publicados, sem julgamento` },
+          percent(week.error_rate))),
+        h("td", { class: "num", title: `${item.window.errors} erros de ${item.window.judged} julgados` },
+          `${item.window.errors}/${item.window.judged}`),
+        h("td", {}, item.flags.map((flag) => h("span", { class: "outcome-badge", "data-tone": TREND_FLAGS[flag].tone }, TREND_FLAGS[flag].label)))))));
+  }
+
   async function loadQualityPage() {
     renderPeriod("quality", loadQualityPage);
     let report;
@@ -286,6 +309,12 @@ export function createInsights({ api, h, renderSegmented, toast, openReview, ope
       qualityTable("Por origem", report.by_source),
       curationTable("Curadoria por skill", report.curation_by_source),
       curationTable("Curadoria por semana", report.curation_by_week),
+    );
+    document.getElementById("quality-trends").replaceChildren(
+      h("section", { class: "ranking" },
+        h("h2", {}, "Erros nas últimas 4 semanas"),
+        h("p", { class: "muted-note" }, "Erro = contestado ou ignorado, sobre os comentários julgados. Sinal: sumiu (tinha histórico, zero comentários na janela) ou subiu (taxa subiu 20 pontos ou mais contra as 4 semanas anteriores)."),
+        trendTable(report.trends)),
     );
     const body = document.getElementById("quality-rows");
     if (!report.comments.length) {

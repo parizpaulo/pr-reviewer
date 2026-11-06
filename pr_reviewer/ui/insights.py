@@ -145,6 +145,60 @@ def _week_start(finished_at: str) -> str:
     return (day - timedelta(days=day.weekday())).isoformat()
 
 
+TREND_WEEKS = 4
+TREND_MIN_HISTORY = 3
+TREND_MIN_JUDGED = 3
+TREND_RISE = 0.2
+
+
+def _monday(day: date) -> date:
+    return day - timedelta(days=day.weekday())
+
+
+def _trend_stats(rows: list[dict]) -> dict:
+    counts = defaultdict(int)
+    for row in rows:
+        counts[row["outcome"]] += 1
+    judged = counts["useful"] + counts["rejected"] + counts["ignored"]
+    errors = counts["rejected"] + counts["ignored"]
+    return {"posted": len(rows), "errors": errors, "judged": judged,
+            "error_rate": round(errors / judged, 3) if judged else None}
+
+
+def trends(store: UiStore, today: date | None = None) -> dict:
+    today = today or date.today()
+    weeks = [_monday(today) - timedelta(weeks=back) for back in range(TREND_WEEKS - 1, -1, -1)]
+    window_start = weeks[0]
+    previous_start = window_start - timedelta(weeks=TREND_WEEKS)
+    rows = store.query("SELECT * FROM posted_comments")
+    by_skill: dict[str, list[dict]] = defaultdict(list)
+    for row in rows:
+        row["outcome"] = feedback.outcome(row)
+        row["day"] = date.fromisoformat(row["posted_at"][:10])
+        by_skill[row["skill"] or "sem informação"].append(row)
+    skills = []
+    for name, group in by_skill.items():
+        in_window = [row for row in group if row["day"] >= window_start]
+        previous = [row for row in group if previous_start <= row["day"] < window_start]
+        history = [row for row in group if row["day"] < window_start]
+        window = _trend_stats(in_window)
+        before = _trend_stats(previous)
+        flags = []
+        if len(history) >= TREND_MIN_HISTORY and not in_window:
+            flags.append("sumiu")
+        if (window["judged"] >= TREND_MIN_JUDGED and before["judged"] >= TREND_MIN_JUDGED
+                and window["error_rate"] - before["error_rate"] >= TREND_RISE):
+            flags.append("subiu")
+        skills.append({
+            "name": name, "flags": flags, "window": window, "previous": before,
+            "weeks": [{"week": week.isoformat(),
+                       **_trend_stats([row for row in in_window if _monday(row["day"]) == week])}
+                      for week in weeks],
+        })
+    return {"weeks": [week.isoformat() for week in weeks],
+            "skills": sorted(skills, key=lambda item: (-item["window"]["posted"], item["name"]))}
+
+
 def quality(store: UiStore, start: str | None, end: str | None) -> dict:
     since, until = period_bounds(start, end)
     rows = store.query("SELECT * FROM posted_comments WHERE posted_at >= ? AND posted_at < ?", (since, until))
@@ -169,6 +223,7 @@ def quality(store: UiStore, start: str | None, end: str | None) -> dict:
             _curation_groups(findings, lambda finding: finding["source"] or "sem informação", {"ambas": "as duas skills"}),
             key=lambda item: (-item["total"], item["name"]),
         ),
+        "trends": trends(store),
         "curation_by_week": sorted(
             _curation_groups(findings, lambda finding: _week_start(finding["finished_at"])),
             key=lambda item: item["name"],
