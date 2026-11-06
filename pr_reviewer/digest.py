@@ -60,10 +60,11 @@ def build(store, github_user: str, monday: date, sunday: date) -> tuple[str, dic
         f"contestados {hits['rejected']}, ignorados {hits['ignored']}, aguardando {hits['pending']}. "
         f"Taxa de acerto {_percent(hits['precision'])}.",
     ]
-    if quality["curation"]["generated"]:
-        lines.append(f"- **Curadoria na interface:** {quality['curation']['discarded']} de "
-                     f"{quality['curation']['generated']} findings descartados "
-                     f"({_percent(quality['curation']['discard_rate'])}).")
+    curation = quality["curation"]
+    if curation["total"]:
+        lines.append(f"- **Curadoria na interface:** {curation['discarded']} de "
+                     f"{curation['discarded'] + curation['posted']} findings decididos descartados "
+                     f"({_percent(curation['discard_rate'])}); {curation['pending']} ainda pendentes.")
     for title, items in (("Quem mais pediu review", usage["requesters"]), ("Projetos mais revisados", usage["repos"])):
         if items:
             lines += ["", f"## {title}", ""]

@@ -1,11 +1,11 @@
 import json
 import tempfile
 import unittest
-from datetime import date
+from datetime import date, timedelta
 from pathlib import Path
 
 from pr_reviewer import feedback
-from pr_reviewer.state import BACKFILL_REQUESTER, State
+from pr_reviewer.state import BACKFILL_REQUESTER, State, to_iso, utc_now
 from pr_reviewer.ui import insights
 from pr_reviewer.ui.store import UiStore
 from pr_reviewer.usage import extract_tokens, total_tokens
@@ -133,6 +133,51 @@ class InsightsTest(unittest.TestCase):
         auto_id = self.store.query("SELECT rowid FROM reviews WHERE pr = 2")[0]["rowid"]
         review = insights.auto_review(self.store, Path(self.tmp.name) / "missing", auto_id)
         self.assertEqual((review["has_report"], review["findings"]), (False, []))
+
+
+class CurationTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.store = UiStore(Path(self.tmp.name) / "state.db")
+        self.today = date.today().isoformat()
+
+    def _review(self, pr: int, findings: list[tuple[str, str]]) -> list[int]:
+        review_id = self.store.create_review("greenn-company/app", pr, f"https://github.com/greenn-company/app/pull/{pr}",
+                                             "haiku", "low", 1.0)
+        self.store.update_review(review_id, status="done", finished_at=to_iso(utc_now()))
+        self.store.add_findings(review_id, [{"kind": "inline", "body": f"{pr}-{index}", "source": source}
+                                            for index, (source, _) in enumerate(findings)])
+        ids = [finding["id"] for finding in self.store.list_findings(review_id)]
+        for finding_id, (_, status) in zip(ids, findings):
+            if status != "pending":
+                self.store.update_finding(finding_id, status=status)
+        return ids
+
+    def test_curation_rate_uses_decided_findings_and_breaks_down_by_source(self):
+        self._review(1, [("greenn-review", "posted"), ("greenn-review", "discarded"), ("greenn-review", "pending")])
+        self._review(2, [("regra:x", "discarded"), ("regra:x", "discarded")])
+        report = insights.quality(self.store, self.today, self.today)
+        self.assertEqual(report["curation"], {"posted": 1, "discarded": 3, "pending": 1, "total": 5,
+                                              "discard_rate": 0.75})
+        by_source = {item["name"]: item for item in report["curation_by_source"]}
+        self.assertEqual(by_source["greenn-review"]["discard_rate"], 0.5)
+        self.assertEqual(by_source["regra:x"]["discard_rate"], 1.0)
+        self.assertEqual(report["curation_by_source"][0]["name"], "greenn-review")
+
+    def test_curation_weekly_series_groups_by_monday(self):
+        self._review(1, [("greenn-review", "discarded")])
+        report = insights.quality(self.store, self.today, self.today)
+        monday = date.fromisoformat(self.today)
+        monday -= timedelta(days=monday.weekday())
+        self.assertEqual([item["name"] for item in report["curation_by_week"]], [monday.isoformat()])
+        self.assertEqual(report["curation_by_week"][0]["discard_rate"], 1.0)
+
+    def test_curation_without_decisions_has_no_rate(self):
+        self._review(1, [("greenn-review", "pending")])
+        report = insights.quality(self.store, self.today, self.today)
+        self.assertIsNone(report["curation"]["discard_rate"])
+        self.assertEqual(report["curation"]["pending"], 1)
 
 
 if __name__ == "__main__":

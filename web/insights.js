@@ -238,6 +238,22 @@ export function createInsights({ api, h, renderSegmented, toast, openReview, ope
         : h("p", { class: "ranking-empty" }, "Nenhum comentário publicado nesse período."));
   }
 
+  function curationTable(title, items) {
+    return h("section", { class: "ranking" },
+      h("h2", {}, title),
+      items.length
+        ? h("table", { class: "mini-table" },
+          h("thead", {}, h("tr", {}, h("th", {}, ""), h("th", { class: "num" }, "Publicados"),
+            h("th", { class: "num" }, "Descartados"), h("th", { class: "num" }, "Pendentes"), h("th", { class: "num" }, "Descarte"))),
+          h("tbody", {}, items.map((item) => h("tr", {},
+            h("td", {}, SEVERITY_LABELS[item.name] || item.name),
+            h("td", { class: "num" }, item.posted),
+            h("td", { class: "num" }, item.discarded),
+            h("td", { class: "num" }, item.pending),
+            h("td", { class: "num" }, percent(item.discard_rate))))))
+        : h("p", { class: "ranking-empty" }, "Nenhum finding gerado nesse período."));
+  }
+
   async function loadQualityPage() {
     renderPeriod("quality", loadQualityPage);
     let report;
@@ -258,11 +274,18 @@ export function createInsights({ api, h, renderSegmented, toast, openReview, ope
       stat("Ignorados", whole.format(totals.ignored), "PR fechou sem correção nem resposta"),
       stat("Aguardando", whole.format(totals.pending), "PR ainda aberto, sem correção nem resposta"),
     );
+    const { curation } = report;
+    document.getElementById("quality-curation").replaceChildren(
+      stat("Descarte na curadoria", percent(curation.discard_rate), "Descartados divididos por descartados e publicados; pendentes ficam de fora",
+        `${whole.format(curation.discarded)} de ${whole.format(curation.posted + curation.discarded)} decididos · ${whole.format(curation.pending)} pendentes`),
+    );
     document.getElementById("quality-groups").replaceChildren(
       qualityTable("Por skill", report.by_skill),
       qualityTable("Por severidade", report.by_severity),
       qualityTable("Por modelo", report.by_model),
       qualityTable("Por origem", report.by_source),
+      curationTable("Curadoria por skill", report.curation_by_source),
+      curationTable("Curadoria por semana", report.curation_by_week),
     );
     const body = document.getElementById("quality-rows");
     if (!report.comments.length) {

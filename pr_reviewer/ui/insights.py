@@ -115,18 +115,46 @@ def _quality_group(rows: list[dict], key: str, labels: dict | None = None) -> li
     return sorted(result, key=lambda item: (-item["posted"], item["name"]))
 
 
+def _curation_bucket(status: str) -> str:
+    return status if status in ("posted", "discarded") else "pending"
+
+
+def _curation_counts(findings: list[dict]) -> dict:
+    counts = {"posted": 0, "discarded": 0, "pending": 0}
+    for finding in findings:
+        counts[_curation_bucket(finding["status"])] += 1
+    return counts
+
+
+def _curation_summary(counts: dict) -> dict:
+    decided = counts["posted"] + counts["discarded"]
+    return {**counts, "total": sum(counts.values()),
+            "discard_rate": round(counts["discarded"] / decided, 3) if decided else None}
+
+
+def _curation_groups(findings: list[dict], key_of, labels: dict | None = None) -> list[dict]:
+    buckets: dict[str, list[dict]] = defaultdict(list)
+    for finding in findings:
+        buckets[key_of(finding)].append(finding)
+    return [{"name": (labels or {}).get(name, name), **_curation_summary(_curation_counts(group))}
+            for name, group in buckets.items()]
+
+
+def _week_start(finished_at: str) -> str:
+    day = date.fromisoformat(finished_at[:10])
+    return (day - timedelta(days=day.weekday())).isoformat()
+
+
 def quality(store: UiStore, start: str | None, end: str | None) -> dict:
     since, until = period_bounds(start, end)
     rows = store.query("SELECT * FROM posted_comments WHERE posted_at >= ? AND posted_at < ?", (since, until))
     for row in rows:
         row["outcome"] = feedback.outcome(row)
-    curation = store.query(
-        "SELECT f.status, COUNT(*) AS total FROM ui_findings f JOIN ui_reviews r ON r.id = f.review_id "
-        "WHERE r.finished_at >= ? AND r.finished_at < ? GROUP BY f.status",
+    findings = store.query(
+        "SELECT f.status, f.source, r.finished_at FROM ui_findings f JOIN ui_reviews r ON r.id = f.review_id "
+        "WHERE r.finished_at >= ? AND r.finished_at < ?",
         (since, until),
     )
-    curation_counts = {row["status"]: row["total"] for row in curation}
-    generated = sum(curation_counts.values())
     last_check = store.query("SELECT MAX(checked_at) AS last FROM posted_comments")[0]["last"]
     totals = _quality_group(rows, "kind", {"review": "todos", "issue": "todos"})
     return {
@@ -136,12 +164,15 @@ def quality(store: UiStore, start: str | None, end: str | None) -> dict:
         "by_severity": _quality_group(rows, "severity"),
         "by_model": _quality_group(rows, "model"),
         "by_source": _quality_group(rows, "source", {"auto": "automático", "ui": "interface"}),
-        "curation": {
-            "generated": generated,
-            "posted": curation_counts.get("posted", 0),
-            "discarded": curation_counts.get("discarded", 0),
-            "discard_rate": round(curation_counts.get("discarded", 0) / generated, 3) if generated else None,
-        },
+        "curation": _curation_summary(_curation_counts(findings)),
+        "curation_by_source": sorted(
+            _curation_groups(findings, lambda finding: finding["source"] or "sem informação", {"ambas": "as duas skills"}),
+            key=lambda item: (-item["total"], item["name"]),
+        ),
+        "curation_by_week": sorted(
+            _curation_groups(findings, lambda finding: _week_start(finding["finished_at"])),
+            key=lambda item: item["name"],
+        ),
         "last_checked_at": last_check,
         "comments": sorted(rows, key=lambda row: row["posted_at"], reverse=True)[:50],
     }
