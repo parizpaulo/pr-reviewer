@@ -1,7 +1,7 @@
 github_user = "parizpaulo"
 trigger = "@parizpaulo review"
 poll_interval_seconds = 90
-allowlist = ["parizpaulo", "SandroGreenn", "NathanDamaceno", "WenerSantos3", "guilhermeneves-cloud"]
+allowlist = ["parizpaulo", "SandroGreenn", "NathanDamaceno", "WenerSantos3", "guilhermeneves-cloud", "Eduardo-Bispo"]
 
 resolve_commands = ["@parizpaulo coderabbit resolve", "@parizpaulo coderabbitai resolve"]
 
