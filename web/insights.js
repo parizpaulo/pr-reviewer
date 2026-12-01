@@ -1,3 +1,4 @@
+import * as charts from "./charts.js";
 import * as fx from "./fx.js";
 
 const PRESETS = [
@@ -58,7 +59,7 @@ export const OUTCOMES = {
   pending: { label: "Aguardando", tone: "none" },
 };
 const VERDICTS = { accepted: "dev acatou", contested: "dev contestou", neutral: "dev respondeu" };
-const percent = (value) => (value === null || value === undefined ? "—" : `${Math.round(value * 100)}%`);
+const { percent } = charts;
 
 export function createInsights({ api, h, renderSegmented, toast, openReview, openAutoReview, money, renderMarkdown }) {
   const pages = {
@@ -221,148 +222,216 @@ export function createInsights({ api, h, renderSegmented, toast, openReview, ope
       (item) => h("span", { class: "chip mono", title: "Custo médio por review" }, `${money(item.cost_usd / item.reviews)} por review`));
   }
 
-  function qualityTable(title, items) {
-    return h("section", { class: "ranking" },
-      h("h2", {}, title),
-      items.length
-        ? h("table", { class: "mini-table" },
-          h("thead", {}, h("tr", {}, h("th", {}, ""), h("th", { class: "num" }, "Total"),
-            h("th", { class: "num" }, "Acertos"), h("th", { class: "num" }, "Contest."), h("th", { class: "num" }, "Ignor."), h("th", { class: "num" }, "Taxa"))),
-          h("tbody", {}, items.map((item) => h("tr", {},
-            h("td", {}, SEVERITY_LABELS[item.name] || item.name),
-            h("td", { class: "num" }, item.posted),
-            h("td", { class: "num" }, item.useful),
-            h("td", { class: "num" }, item.rejected),
-            h("td", { class: "num" }, item.ignored),
-            h("td", { class: "num", title: `${item.pending} aguardando` }, percent(item.precision))))))
-        : h("p", { class: "ranking-empty" }, "Nenhum comentário publicado nesse período."));
-  }
+  const LOW_SAMPLE = 5;
+  const GROUPS = [
+    { value: "by_skill", label: "Skill" },
+    { value: "by_severity", label: "Severidade" },
+    { value: "by_source", label: "Origem" },
+    { value: "by_model", label: "Modelo" },
+  ];
+  const CURATION_GROUPS = [
+    { value: "curation_by_source", label: "Skill" },
+    { value: "curation_by_week", label: "Semana" },
+  ];
+  const OUTCOME_LEGEND = [
+    { label: "Acertos", tone: "hit" },
+    { label: "Erros", tone: "miss" },
+    { label: "Aguardando", tone: "wait" },
+  ];
+  const CURATION_LEGEND = [
+    { label: "Publicados", tone: "hit" },
+    { label: "Descartados", tone: "miss" },
+    { label: "Pendentes", tone: "wait" },
+  ];
+  const qualityView = { group: "by_skill", curation: "curation_by_source", report: null };
 
-  function curationTable(title, items) {
-    return h("section", { class: "ranking" },
-      h("h2", {}, title),
-      items.length
-        ? h("table", { class: "mini-table" },
-          h("thead", {}, h("tr", {}, h("th", {}, ""), h("th", { class: "num" }, "Publicados"),
-            h("th", { class: "num" }, "Descartados"), h("th", { class: "num" }, "Pendentes"), h("th", { class: "num" }, "Descarte"))),
-          h("tbody", {}, items.map((item) => h("tr", {},
-            h("td", {}, SEVERITY_LABELS[item.name] || item.name),
-            h("td", { class: "num" }, item.posted),
-            h("td", { class: "num" }, item.discarded),
-            h("td", { class: "num" }, item.pending),
-            h("td", { class: "num" }, percent(item.discard_rate))))))
-        : h("p", { class: "ranking-empty" }, "Nenhum finding gerado nesse período."));
-  }
-
-  const TREND_FLAGS = { subiu: { label: "subiu", tone: "rejected" }, sumiu: { label: "sumiu", tone: "ignored" } };
+  const groupName = (name) => SEVERITY_LABELS[name] || name;
+  const judgedOf = (item) => item.useful + item.rejected + item.ignored;
+  const pendingOf = (item) => item.pending ?? item.posted - judgedOf(item);
 
   function weekLabel(week) {
     return `${week.slice(8)}/${week.slice(5, 7)}`;
   }
 
-  function trendTable(trends) {
-    if (!trends.skills.length) {
-      return h("p", { class: "ranking-empty" }, "Nenhum comentário publicado nas últimas semanas.");
-    }
-    return h("table", { class: "mini-table trend-table" },
-      h("thead", {}, h("tr", {}, h("th", {}, "Skill"),
-        ...trends.weeks.map((week) => h("th", { class: "num" }, `sem. ${weekLabel(week)}`)),
-        h("th", { class: "num" }, "Janela"), h("th", {}, "Sinal"))),
-      h("tbody", {}, trends.skills.map((item) => h("tr", {},
-        h("td", {}, SEVERITY_LABELS[item.name] || item.name),
-        ...item.weeks.map((week) => h("td", { class: "num", title: week.judged ? `${week.errors} de ${week.judged} julgados · ${week.posted} publicados` : `${week.posted} publicados, sem julgamento` },
-          percent(week.error_rate))),
-        h("td", { class: "num", title: `${item.window.errors} erros de ${item.window.judged} julgados` },
-          `${item.window.errors}/${item.window.judged}`),
-        h("td", {}, item.flags.map((flag) => h("span", { class: "outcome-badge", "data-tone": TREND_FLAGS[flag].tone }, TREND_FLAGS[flag].label)))))));
+  function outcomeParts(item) {
+    return [
+      { label: "Acertos", tone: "hit", value: item.useful },
+      { label: "Erros", tone: "miss", value: item.rejected + item.ignored,
+        detail: `${whole.format(item.rejected)} contestados · ${whole.format(item.ignored)} ignorados` },
+      { label: "Aguardando", tone: "wait", value: pendingOf(item) },
+    ];
   }
 
-  function repeatTable(alerts) {
-    if (!alerts.length) {
-      return h("p", { class: "ranking-empty" }, "Nenhum dev recebeu o mesmo tipo de retorno 3 vezes ou mais nos últimos 14 dias.");
-    }
-    return h("table", { class: "mini-table" },
-      h("thead", {}, h("tr", {}, h("th", {}, "Dev"), h("th", {}, "Tipo"), h("th", { class: "num" }, "Ocorrências"))),
-      h("tbody", {}, alerts.map((alert) => h("tr", {},
-        h("td", {}, alert.dev),
-        h("td", {}, SEVERITY_LABELS[alert.skill] || alert.skill),
-        h("td", { class: "num" }, h("span", { class: "outcome-badge", "data-tone": "rejected" }, alert.count))))));
+  function lowSample(judged) {
+    return judged < LOW_SAMPLE
+      ? h("span", { class: "viz-low", title: `Só ${judged} julgados: a taxa ainda não diz muito` }, "poucos dados")
+      : null;
   }
 
-  function devTable(devs) {
-    if (!devs.length) {
-      return h("p", { class: "ranking-empty" }, "Nenhuma resposta de dev identificada nesse período.");
-    }
-    const row = (item, className) => h("tr", { class: className },
-      h("td", {}, item.name),
-      h("td", { class: "num" }, item.posted),
-      h("td", { class: "num" }, item.useful),
-      h("td", { class: "num" }, item.rejected),
-      h("td", { class: "num" }, item.ignored));
-    return h("table", { class: "mini-table dev-table" },
-      h("thead", {}, h("tr", {}, h("th", {}, "Dev / tipo"), h("th", { class: "num" }, "Total"),
-        h("th", { class: "num" }, "Acertos"), h("th", { class: "num" }, "Contest."), h("th", { class: "num" }, "Ignor."))),
-      h("tbody", {}, devs.flatMap((dev) => [
-        row(dev, "dev-row"),
-        ...dev.types.map((type) => row({ ...type, name: SEVERITY_LABELS[type.name] || type.name }, "dev-type")),
-      ])));
+  function foldSmall(items, sizeOf, noun, render) {
+    const large = items.filter((item) => sizeOf(item) >= LOW_SAMPLE);
+    const small = items.filter((item) => sizeOf(item) < LOW_SAMPLE);
+    if (!large.length || !small.length) return render(items);
+    return h("div", { class: "viz-fold" }, render(large),
+      h("details", { class: "viz-table" },
+        h("summary", {}, `Mais ${small.length} com menos de ${LOW_SAMPLE} ${noun}`),
+        render(small)));
   }
 
-  async function loadQualityPage() {
-    renderPeriod("quality", loadQualityPage);
-    let report;
-    try {
-      report = await api("GET", `/api/quality?${query("quality")}`);
-    } catch (error) {
-      toast(error.message, "error");
+  function outcomeMeters(items, empty) {
+    const labeled = items.map((item) => ({ ...item, label: groupName(item.name) }));
+    return foldSmall(labeled, judgedOf, "julgados", (subset) => charts.meterList(h, subset, {
+      parts: outcomeParts,
+      figure: (item) => percent(judgedOf(item) ? item.useful / judgedOf(item) : null),
+      sub: (item) => `${whole.format(item.useful)}/${whole.format(judgedOf(item))}`,
+      note: (item) => lowSample(judgedOf(item)),
+      empty,
+    }));
+  }
+
+  function renderHero(totals) {
+    const judged = judgedOf(totals);
+    document.getElementById("quality-hero").replaceChildren(
+      h("div", { class: "viz-card-head" }, h("h2", { id: "quality-hero-title" }, "Taxa de acerto")),
+      h("div", { class: "viz-hero" },
+        h("span", { class: "viz-hero-value" }, percent(totals.precision)),
+        h("span", { class: "viz-hero-sub" }, judged
+          ? `${whole.format(totals.useful)} de ${whole.format(judged)} comentários julgados viraram correção ou foram acatados`
+          : "Nenhum comentário julgado nesse período")),
+      charts.splitBar(h, outcomeParts(totals), { tall: true, name: "Resultado dos comentários" }),
+      charts.legend(h, OUTCOME_LEGEND),
+      h("dl", { class: "viz-facts" },
+        fact("Publicados", totals.posted),
+        fact("Contestados", totals.rejected, "Dev contestou na thread"),
+        fact("Ignorados", totals.ignored, "PR fechou sem correção nem resposta"),
+        fact("Aguardando", totals.pending, "PR ainda aberto, sem correção nem resposta")),
+    );
+  }
+
+  function fact(label, value, title) {
+    return h("div", { title }, h("dt", {}, label), h("dd", {}, whole.format(value)));
+  }
+
+  function renderWeeks(weeks) {
+    document.getElementById("quality-weeks").replaceChildren(
+      charts.columns(h, weeks, {
+        parts: outcomeParts,
+        total: (week) => week.posted,
+        label: (week) => weekLabel(week.name),
+        empty: "Nenhum comentário publicado nesse período.",
+      }),
+      charts.legend(h, OUTCOME_LEGEND),
+      charts.table(h, "Ver em tabela", ["Semana", "Publicados", "Acertos", "Erros", "Aguardando", "Taxa"],
+        weeks.map((week) => [weekLabel(week.name), week.posted, week.useful, week.rejected + week.ignored, week.pending,
+          percent(week.precision)])),
+    );
+  }
+
+  function attentionItems(report) {
+    const items = [];
+    for (const skill of report.trends.skills) {
+      if (skill.flags.includes("subiu")) {
+        items.push({ tone: "miss", title: `${groupName(skill.name)}: erro subiu`,
+          text: `${percent(skill.previous.error_rate)} para ${percent(skill.window.error_rate)} nas últimas 4 semanas (${skill.window.errors} de ${skill.window.judged} julgados)` });
+      }
+      if (skill.flags.includes("sumiu")) {
+        items.push({ tone: "wait", title: `${groupName(skill.name)}: sumiu`,
+          text: "tinha histórico e não gerou nenhum comentário nas últimas 4 semanas" });
+      }
+    }
+    for (const alert of report.repeats) {
+      items.push({ tone: "wait", title: `${alert.dev} recebeu ${alert.count} comentários do mesmo tipo`,
+        text: `${groupName(alert.skill)}, nos últimos 14 dias` });
+    }
+    return items;
+  }
+
+  function renderAttention(report) {
+    const items = attentionItems(report);
+    document.getElementById("quality-attention").replaceChildren(
+      h("div", { class: "viz-card-head" },
+        h("h2", { id: "quality-attention-title" }, "Precisa de atenção"),
+        h("p", {}, "Skill com erro subindo 20 pontos ou mais, skill que parou de comentar e dev que recebeu o mesmo tipo de retorno 3 vezes em 14 dias.")),
+      items.length
+        ? h("ul", { class: "viz-alerts" }, items.map((item) => h("li", { class: "viz-alert" },
+          h("span", { class: "viz-swatch", "data-tone": item.tone }),
+          h("strong", {}, item.title), h("span", {}, item.text))))
+        : h("p", { class: "viz-calm" }, "Nada fora do normal."),
+    );
+  }
+
+  function renderGroups() {
+    const { report } = qualityView;
+    renderSegmented("quality-group-by", GROUPS, qualityView.group, null, (value) => {
+      qualityView.group = value;
+      renderGroups();
+    });
+    document.getElementById("quality-groups").replaceChildren(
+      outcomeMeters(report[qualityView.group], "Nenhum comentário publicado nesse período."),
+      charts.legend(h, OUTCOME_LEGEND),
+    );
+  }
+
+  function renderCuration() {
+    const { report } = qualityView;
+    const { curation } = report;
+    const decided = curation.posted + curation.discarded;
+    document.getElementById("quality-curation-summary").textContent = decided
+      ? `${percent(curation.discard_rate)} dos achados decididos foram descartados (${whole.format(curation.discarded)} de ${whole.format(decided)}) · ${whole.format(curation.pending)} pendentes`
+      : "Nenhum achado decidido na interface nesse período.";
+    renderSegmented("quality-curation-by", CURATION_GROUPS, qualityView.curation, null, (value) => {
+      qualityView.curation = value;
+      renderCuration();
+    });
+    const isWeek = qualityView.curation === "curation_by_week";
+    document.getElementById("quality-curation").replaceChildren(
+      foldSmall(report[qualityView.curation].map((item) => ({
+        ...item, label: isWeek ? `semana de ${weekLabel(item.name)}` : groupName(item.name),
+      })), (item) => (isWeek ? LOW_SAMPLE : item.posted + item.discarded), "decididos", (subset) => charts.meterList(h, subset, {
+        parts: (item) => [
+          { label: "Publicados", tone: "hit", value: item.posted },
+          { label: "Descartados", tone: "miss", value: item.discarded },
+          { label: "Pendentes", tone: "wait", value: item.pending },
+        ],
+        figure: (item) => percent(item.discard_rate),
+        sub: (item) => `${whole.format(item.discarded)}/${whole.format(item.posted + item.discarded)} descartados`,
+        note: (item) => lowSample(item.posted + item.discarded),
+        empty: "Nenhum achado gerado na interface nesse período.",
+      })),
+      charts.legend(h, CURATION_LEGEND),
+    );
+  }
+
+  function renderDevs(report) {
+    document.getElementById("quality-devs-note").textContent =
+      `Só entra quem respondeu ao comentário. ${whole.format(report.unattributed)} comentários ficaram sem dev identificado.`;
+    const container = document.getElementById("quality-devs");
+    if (!report.by_dev.length) {
+      container.replaceChildren(h("p", { class: "viz-empty" }, "Nenhuma resposta de dev identificada nesse período."));
       return;
     }
-    const { totals } = report;
-    document.getElementById("quality-checked").textContent = report.last_checked_at
-      ? `Sinais lidos em ${dateTime.format(new Date(report.last_checked_at))}` : "Sinais ainda não lidos";
-    document.getElementById("quality-stats").replaceChildren(
-      stat("Taxa de acerto", percent(totals.precision), "Acertos divididos por acertos, contestados e ignorados"),
-      stat("Publicados", whole.format(totals.posted)),
-      stat("Corrigidos ou acatados", whole.format(totals.useful)),
-      stat("Contestados", whole.format(totals.rejected)),
-      stat("Ignorados", whole.format(totals.ignored), "PR fechou sem correção nem resposta"),
-      stat("Aguardando", whole.format(totals.pending), "PR ainda aberto, sem correção nem resposta"),
+    container.replaceChildren(
+      h("ul", { class: "viz-meters viz-devs" }, report.by_dev.map((dev) => h("li", {},
+        h("details", { class: "viz-dev" },
+          h("summary", {},
+            h("div", { class: "viz-meter-head" },
+              h("span", { class: "viz-meter-name" }, dev.name),
+              h("span", { class: "viz-meter-figure" }, whole.format(dev.posted),
+                h("span", { class: "viz-meter-sub" }, dev.posted === 1 ? "retorno" : "retornos"))),
+            charts.splitBar(h, outcomeParts(dev), { name: dev.name })),
+          outcomeMeters(dev.types, ""))))),
+      charts.legend(h, OUTCOME_LEGEND),
     );
-    const { curation } = report;
-    document.getElementById("quality-curation").replaceChildren(
-      stat("Descarte na curadoria", percent(curation.discard_rate), "Descartados divididos por descartados e publicados; pendentes ficam de fora",
-        `${whole.format(curation.discarded)} de ${whole.format(curation.posted + curation.discarded)} decididos · ${whole.format(curation.pending)} pendentes`),
-    );
-    document.getElementById("quality-groups").replaceChildren(
-      qualityTable("Por skill", report.by_skill),
-      qualityTable("Por severidade", report.by_severity),
-      qualityTable("Por modelo", report.by_model),
-      qualityTable("Por origem", report.by_source),
-      curationTable("Curadoria por skill", report.curation_by_source),
-      curationTable("Curadoria por semana", report.curation_by_week),
-    );
-    document.getElementById("quality-trends").replaceChildren(
-      h("section", { class: "ranking" },
-        h("h2", {}, "Erros nas últimas 4 semanas"),
-        h("p", { class: "muted-note" }, "Erro = contestado ou ignorado, sobre os comentários julgados. Sinal: sumiu (tinha histórico, zero comentários na janela) ou subiu (taxa subiu 20 pontos ou mais contra as 4 semanas anteriores)."),
-        trendTable(report.trends)),
-    );
-    document.getElementById("quality-devs").replaceChildren(
-      h("section", { class: "ranking" },
-        h("h2", {}, "Alertas de repetição"),
-        h("p", { class: "muted-note" }, "Mesmo dev, mesmo tipo de retorno, 3 vezes ou mais em 14 dias. Só entra quem respondeu ao comentário."),
-        repeatTable(report.repeats)),
-      h("section", { class: "ranking" },
-        h("h2", {}, "Retornos por dev"),
-        h("p", { class: "muted-note" }, `${whole.format(report.unattributed)} comentários sem dev identificado (ninguém respondeu).`),
-        devTable(report.by_dev)),
-    );
+  }
+
+  function renderComments(comments) {
+    document.getElementById("quality-rows-count").textContent = `${whole.format(comments.length)} mais recentes`;
     const body = document.getElementById("quality-rows");
-    if (!report.comments.length) {
+    if (!comments.length) {
       body.replaceChildren(h("tr", {}, h("td", { colspan: 5, class: "table-empty" }, "Nenhum comentário publicado nesse período.")));
       return;
     }
-    body.replaceChildren(...report.comments.map((row) => {
+    body.replaceChildren(...comments.map((row) => {
       const outcome = OUTCOMES[row.outcome];
       const signals = [
         row.code_changed ? "código corrigido perto da linha" : null,
@@ -377,6 +446,31 @@ export function createInsights({ api, h, renderSegmented, toast, openReview, ope
         h("td", {}, h("span", { class: "outcome-badge", "data-tone": outcome.tone }, outcome.label)),
         h("td", { class: "muted signals", title: row.reply_text || null }, signals.join("; ") || "—"));
     }));
+  }
+
+  async function loadQualityPage() {
+    renderPeriod("quality", loadQualityPage);
+    const page = document.getElementById("page-quality");
+    page.classList.add("is-loading");
+    let report;
+    try {
+      report = await api("GET", `/api/quality?${query("quality")}`);
+    } catch (error) {
+      toast(error.message, "error");
+      return;
+    } finally {
+      page.classList.remove("is-loading");
+    }
+    qualityView.report = report;
+    document.getElementById("quality-checked").textContent = report.last_checked_at
+      ? `Sinais lidos em ${dateTime.format(new Date(report.last_checked_at))}` : "Sinais ainda não lidos";
+    renderHero(report.totals);
+    renderWeeks(report.by_week);
+    renderAttention(report);
+    renderGroups();
+    renderCuration();
+    renderDevs(report);
+    renderComments(report.comments);
   }
 
   async function refreshQuality(button) {

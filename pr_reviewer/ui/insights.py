@@ -235,6 +235,23 @@ def trends(store: UiStore, today: date | None = None) -> dict:
             "skills": sorted(skills, key=lambda item: (-item["window"]["posted"], item["name"]))}
 
 
+def _by_week(rows: list[dict], start: str | None, end: str | None) -> list[dict]:
+    today = date.today()
+    first = date.fromisoformat(start) if start else today - timedelta(days=6)
+    last = date.fromisoformat(end) if end else today
+    weeks = []
+    week = _monday(first)
+    while week <= last:
+        weeks.append(week.isoformat())
+        week += timedelta(weeks=1)
+    for row in rows:
+        row["week"] = _week_start(row["posted_at"])
+    groups = {item["name"]: item for item in _quality_group(rows, "week")}
+    empty = {"posted": 0, "useful": 0, "rejected": 0, "ignored": 0, "pending": 0,
+             "precision": None, "action_rate": None}
+    return [groups.get(name, {"name": name, **empty}) for name in weeks]
+
+
 def quality(store: UiStore, start: str | None, end: str | None) -> dict:
     since, until = period_bounds(start, end)
     rows = store.query("SELECT * FROM posted_comments WHERE posted_at >= ? AND posted_at < ?", (since, until))
@@ -254,6 +271,7 @@ def quality(store: UiStore, start: str | None, end: str | None) -> dict:
         "by_severity": _quality_group(rows, "severity"),
         "by_model": _quality_group(rows, "model"),
         "by_source": _quality_group(rows, "source", {"auto": "automático", "ui": "interface"}),
+        "by_week": _by_week(rows, start, end),
         "curation": _curation_summary(_curation_counts(findings)),
         "curation_by_source": sorted(
             _curation_groups(findings, lambda finding: finding["source"] or "sem informação", {"ambas": "as duas skills"}),

@@ -233,25 +233,63 @@
         <button class="button button-small" type="button" id="refresh-quality">Atualizar sinais agora</button>
       </div>
     </div>
-    <div class="stats" id="quality-stats"></div>
-    <div class="stats" id="quality-curation"></div>
-    <div class="rankings rankings-even" id="quality-groups"></div>
-    <div class="table-wrap" id="quality-trends"></div>
-    <div class="rankings rankings-even" id="quality-devs"></div>
-    <div class="table-wrap">
-      <table class="data-table">
-        <thead>
-          <tr>
-            <th scope="col">PR</th>
-            <th scope="col">Linha</th>
-            <th scope="col">Severidade</th>
-            <th scope="col">Resultado</th>
-            <th scope="col">Sinais</th>
-          </tr>
-        </thead>
-        <tbody id="quality-rows"></tbody>
-      </table>
+    <div class="viz-grid viz-grid-hero">
+      <section class="viz-card" id="quality-hero" aria-labelledby="quality-hero-title"></section>
+      <section class="viz-card" aria-labelledby="quality-weeks-title">
+        <div class="viz-card-head">
+          <h2 id="quality-weeks-title">Comentários por semana</h2>
+          <p>Altura é o total publicado na semana; a cor mostra o que aconteceu com cada um.</p>
+        </div>
+        <div id="quality-weeks"></div>
+      </section>
     </div>
+    <section class="viz-card" id="quality-attention" aria-labelledby="quality-attention-title"></section>
+    <div class="viz-grid">
+      <section class="viz-card" aria-labelledby="quality-groups-title">
+        <div class="viz-card-head viz-card-head-row">
+          <div>
+            <h2 id="quality-groups-title">Onde acerta e onde erra</h2>
+            <p>Taxa de acerto sobre os comentários já julgados.</p>
+          </div>
+          <div class="segmented segmented-inline" role="radiogroup" aria-label="Agrupar por" id="quality-group-by"></div>
+        </div>
+        <div id="quality-groups"></div>
+      </section>
+      <section class="viz-card" aria-labelledby="quality-curation-title">
+        <div class="viz-card-head viz-card-head-row">
+          <div>
+            <h2 id="quality-curation-title">Curadoria na interface</h2>
+            <p id="quality-curation-summary"></p>
+          </div>
+          <div class="segmented segmented-inline" role="radiogroup" aria-label="Agrupar curadoria por" id="quality-curation-by"></div>
+        </div>
+        <div id="quality-curation"></div>
+      </section>
+    </div>
+    <section class="viz-card" aria-labelledby="quality-devs-title">
+      <div class="viz-card-head">
+        <h2 id="quality-devs-title">Retornos por dev</h2>
+        <p id="quality-devs-note"></p>
+      </div>
+      <div id="quality-devs"></div>
+    </section>
+    <details class="viz-card viz-collapse">
+      <summary><h2>Comentários publicados</h2><span class="muted-note" id="quality-rows-count"></span></summary>
+      <div class="table-wrap">
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th scope="col">PR</th>
+              <th scope="col">Linha</th>
+              <th scope="col">Severidade</th>
+              <th scope="col">Resultado</th>
+              <th scope="col">Sinais</th>
+            </tr>
+          </thead>
+          <tbody id="quality-rows"></tbody>
+        </table>
+      </div>
+    </details>
   </section>
 
   <section class="page" id="page-rules" hidden aria-labelledby="rules-page-title">

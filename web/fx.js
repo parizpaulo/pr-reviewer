@@ -23,6 +23,12 @@ export function dealIn(nodes) {
   );
 }
 
+export function growIn(nodes, axis) {
+  if (!live() || !nodes.length) return;
+  const scale = axis === "y" ? { scaleY: [0, 1] } : { scaleX: [0, 1] };
+  requestAnimationFrame(() => Motion.animate(nodes, { ...scale, opacity: [0.4, 1] }, { ...SOFT, delay: Motion.stagger(0.04) }));
+}
+
 export function bump(node) {
   run(node, { scale: [1, 1.22, 1] }, { duration: 0.42, ease: [0.34, 1.56, 0.64, 1] });
 }

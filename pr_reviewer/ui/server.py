@@ -24,6 +24,7 @@ STATIC_FILES = {
     "app.js": JS,
     "fx.js": JS,
     "insights.js": JS,
+    "charts.js": JS,
     "ops.js": JS,
     "notifications.js": JS,
     "rules.js": JS,

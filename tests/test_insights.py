@@ -226,6 +226,27 @@ class DevTest(unittest.TestCase):
         self.assertEqual(report["repeats"], [{"dev": "dev1", "skill": "regra:x", "count": 3}])
 
 
+class WeeklyTest(unittest.TestCase):
+    setUp = DevTest.setUp
+    _post = DevTest._post
+
+    def test_by_week_fills_every_week_of_the_period(self):
+        today = date.today()
+        self._post("dev1", "greenn-review", "accepted")
+        self._post(None, "greenn-review", "contested")
+        start = today - timedelta(days=20)
+        report = insights.quality(self.store, start.isoformat(), today.isoformat())
+        weeks = [item["name"] for item in report["by_week"]]
+        monday = start - timedelta(days=start.weekday())
+        self.assertEqual(weeks[0], monday.isoformat())
+        self.assertEqual(weeks, sorted(set(weeks)))
+        self.assertGreaterEqual(len(weeks), 3)
+        current = report["by_week"][-1]
+        self.assertEqual((current["posted"], current["useful"], current["rejected"]), (2, 1, 1))
+        self.assertEqual(report["by_week"][0]["posted"], 0)
+        self.assertIsNone(report["by_week"][0]["precision"])
+
+
 class TrendTest(unittest.TestCase):
     TODAY = date(2026, 11, 6)
 
