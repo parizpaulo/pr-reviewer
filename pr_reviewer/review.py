@@ -20,6 +20,10 @@ class ReviewPlan:
     dropped: list[str] = field(default_factory=list)
     inline_meta: list[dict] = field(default_factory=list)
 
+    @property
+    def is_clean(self) -> bool:
+        return not self.payload["comments"] and self.payload["body"] == messages.ALL_GOOD
+
 
 def general_body(item: str | dict) -> str:
     return (item.get("body") if isinstance(item, dict) else item) or ""

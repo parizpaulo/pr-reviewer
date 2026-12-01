@@ -88,6 +88,13 @@ class BuildReviewTest(unittest.TestCase):
         self.assertEqual(plan.payload["body"], messages.ALL_GOOD)
         self.assertEqual(plan.payload["comments"], [])
 
+    def test_no_findings_plan_is_clean(self):
+        self.assertTrue(self.build().is_clean)
+
+    def test_any_finding_plan_is_not_clean(self):
+        self.assertFalse(self.build(general=["x"]).is_clean)
+        self.assertFalse(self.build([{"path": "a.php", "line": 11, "body": "Pode dar null."}]).is_clean)
+
     def test_general_findings_accept_objects(self):
         plan = self.build(general=[{"body": "Faltou guard.", "severity": "AJUSTA"}, "Texto solto."])
         self.assertIn("- Faltou guard.", plan.payload["body"])

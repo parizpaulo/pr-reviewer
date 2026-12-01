@@ -67,6 +67,7 @@ class Config:
     data_dir: Path = PROJECT_ROOT / "data"
     relays: dict[str, str] = field(default_factory=dict)
     resolve_commands: frozenset[str] = frozenset()
+    auto_approve: bool = False
 
     def repo(self, name: str) -> RepoConfig | None:
         return next((repo for repo in self.repos if repo.name == name), None)
@@ -143,4 +144,5 @@ def parse_config(raw: dict) -> Config:
         data_dir=data_dir,
         relays=relays,
         resolve_commands=resolve_commands,
+        auto_approve=bool(raw.get("auto_approve", False)),
     )

@@ -160,5 +160,24 @@ def find_review_thread(repo: str, number: int, root_comment_id: int) -> dict | N
         after = threads["pageInfo"]["endCursor"]
 
 
+def has_open_threads_by(repo: str, number: int, login: str) -> bool:
+    owner, name = repo.split("/", 1)
+    login = login.lower()
+    after = None
+    while True:
+        variables = {"owner": owner, "name": name, "number": number}
+        if after:
+            variables["after"] = after
+        threads = graphql(REVIEW_THREADS_QUERY, variables)["data"]["repository"]["pullRequest"]["reviewThreads"]
+        for node in threads["nodes"]:
+            first = (node["comments"]["nodes"] or [{}])[0]
+            root_author = ((first.get("author") or {}).get("login") or "").lower()
+            if not node["isResolved"] and root_author == login:
+                return True
+        if not threads["pageInfo"]["hasNextPage"]:
+            return False
+        after = threads["pageInfo"]["endCursor"]
+
+
 def resolve_review_thread(thread_id: str) -> None:
     graphql(RESOLVE_THREAD_MUTATION, {"threadId": thread_id})
