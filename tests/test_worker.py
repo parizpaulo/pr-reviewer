@@ -1,4 +1,5 @@
 import itertools
+import json
 import tempfile
 import unittest
 from contextlib import contextmanager
@@ -218,6 +219,69 @@ class WorkerTest(unittest.TestCase):
         self.process(comment_id=0)
         self.gh.add_reaction.assert_not_called()
         self.gh.post_review.assert_called_once()
+
+
+CLEAN_OUTPUT = {"comments": [], "general": [], "report_markdown": "# r"}
+
+
+class AutoApproveTest(unittest.TestCase):
+    process = WorkerTest.process
+
+    def setUp(self):
+        WorkerTest.setUp(self)
+        self.config = replace(self.config, auto_approve=True)
+        self.gh.get_pull.return_value = dict(PULL, user={"login": "dev1"})
+        self.gh.has_open_threads_by.return_value = False
+        self.run_review.return_value = ClaudeResult(CLEAN_OUTPUT, 0.4, 10.0, {"permission_denials": []})
+
+    def posted(self):
+        return self.gh.post_review.call_args.args[2]
+
+    def test_clean_review_approves_when_enabled(self):
+        self.process()
+        self.assertEqual(self.posted()["event"], "APPROVE")
+        self.assertEqual(self.posted()["body"], worker_module.messages.ALL_GOOD)
+
+    def test_clean_review_comments_when_disabled(self):
+        self.config = replace(self.config, auto_approve=False)
+        self.process()
+        self.assertEqual(self.posted()["event"], "COMMENT")
+        self.gh.has_open_threads_by.assert_not_called()
+
+    def test_review_with_findings_never_approves(self):
+        self.run_review.return_value = ClaudeResult(OUTPUT, 0.4, 10.0, {"permission_denials": []})
+        self.process()
+        self.assertEqual(self.posted()["event"], "COMMENT")
+
+    def test_open_thread_blocks_approve(self):
+        self.gh.has_open_threads_by.return_value = True
+        self.process()
+        self.assertEqual(self.posted()["event"], "COMMENT")
+        self.gh.has_open_threads_by.assert_called_once_with("org/repo", 10, "parizpaulo")
+
+    def test_own_pull_is_not_approved(self):
+        self.gh.get_pull.return_value = dict(PULL, user={"login": "ParizPaulo"})
+        self.process()
+        self.assertEqual(self.posted()["event"], "COMMENT")
+
+    def test_thread_lookup_failure_falls_back_to_comment(self):
+        self.gh.has_open_threads_by.side_effect = GhError(["api"], 1, "HTTP 502")
+        self.process()
+        self.assertEqual(self.posted()["event"], "COMMENT")
+        self.gh.post_review.assert_called_once()
+
+    def test_pull_without_user_still_checks_threads(self):
+        self.gh.get_pull.return_value = PULL
+        self.process()
+        self.assertEqual(self.posted()["event"], "APPROVE")
+        self.gh.has_open_threads_by.assert_called_once()
+
+    def test_dry_run_writes_approve_event(self):
+        job_id = self.state.enqueue_job("org/repo", 10, 77)
+        Worker(self.config, self.state, dry_run=True).process(self.state.claim_job(job_id))
+        written = (self.config.data_dir / "dry-run" / "org-repo-10.json").read_text()
+        self.assertEqual(json.loads(written)["event"], "APPROVE")
+        self.gh.post_review.assert_not_called()
 
 
 if __name__ == "__main__":

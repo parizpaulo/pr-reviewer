@@ -156,7 +156,8 @@ Antes de chamar o Claude, o daemon mede o que vai ser revisado (linhas e arquivo
 
 | Regra | Comportamento |
 |---|---|
-| Um review só | um `POST .../pulls/{n}/reviews` com `event=COMMENT`; nunca aprova nem reprova |
+| Um review só | um `POST .../pulls/{n}/reviews` com `event=COMMENT`; nunca reprova |
+| Auto-approve | com `auto_approve = true` e review sem nenhum achado (inline ou no corpo), sai `event=APPROVE`; continua `COMMENT` se houver thread não resolvida aberta pela conta do daemon, se o PR for da própria conta ou se a consulta de threads falhar; o fallback sem inline (422) é sempre `COMMENT` |
 | Inline | um comentário por achado, na linha do lado novo do diff (`start_line` para trechos) |
 | Estilo | no máximo 2 frases curtas (~200 caracteres), tom de colega, sem intro, elogio ou etiqueta de severidade |
 | Suggestion | bloco ```` ```suggestion ```` só quando a correção é exata; range inválido remove o bloco |

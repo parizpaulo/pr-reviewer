@@ -4,6 +4,7 @@ poll_interval_seconds = 90
 allowlist = ["parizpaulo", "SandroGreenn", "NathanDamaceno", "WenerSantos3", "guilhermeneves-cloud", "Eduardo-Bispo"]
 
 resolve_commands = ["@parizpaulo coderabbit resolve", "@parizpaulo coderabbitai resolve"]
+auto_approve = true
 
 [relays]
 "@parizpaulo coderabbit review" = "@coderabbitai review"

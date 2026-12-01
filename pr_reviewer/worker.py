@@ -138,7 +138,7 @@ class Worker:
             report=str(report_path),
         )
 
-        review_id, inline_posted = self._post_review(job, plan)
+        review_id, inline_posted = self._post_review(job, pull, plan)
         record["review_id"] = review_id
         if review_id and inline_posted and plan.inline_meta:
             self._track_comments(job, review_id, head_sha, plan, record.get("model"))
@@ -244,7 +244,30 @@ class Worker:
                             comment.get("path"), line, (meta or {}).get("severity"),
                             (meta or {}).get("skill"), model)
 
-    def _post_review(self, job: Job, plan) -> tuple[int | None, bool]:
+    def _review_event(self, job: Job, pull: dict, plan) -> str:
+        reason = self._approve_blocker(job, pull, plan)
+        if reason:
+            log.info("%s#%s: sem approve (%s)", job.repo, job.pr, reason)
+            return "COMMENT"
+        return "APPROVE"
+
+    def _approve_blocker(self, job: Job, pull: dict, plan) -> str | None:
+        if not self.config.auto_approve:
+            return "auto_approve desligado"
+        if not plan.is_clean:
+            return "review com achados"
+        own_login = self.config.github_user.lower()
+        if ((pull.get("user") or {}).get("login") or "").lower() == own_login:
+            return "PR da própria conta"
+        try:
+            if gh.has_open_threads_by(job.repo, job.pr, own_login):
+                return "thread aberta do daemon"
+        except gh.GhError as error:
+            return f"falha ao consultar threads: {error.stderr.strip()[:200]}"
+        return None
+
+    def _post_review(self, job: Job, pull: dict, plan) -> tuple[int | None, bool]:
+        plan.payload["event"] = self._review_event(job, pull, plan)
         if self.dry_run:
             path = self.config.data_dir / "dry-run" / f"{job.repo.replace('/', '-')}-{job.pr}.json"
             path.parent.mkdir(parents=True, exist_ok=True)
