@@ -17,7 +17,7 @@ auto_approve = true
 [limits]
 cooldown_minutes = 30
 daily_reviews = 20
-daily_budget_usd = 15.0
+daily_budget_usd = 35.0
 max_diff_lines = 5000
 claude_timeout_minutes = 25
 
